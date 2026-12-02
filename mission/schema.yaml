@@ -107,6 +107,9 @@ properties:
                         "noValidMission",
                         "trajectoryFailure",
                         "modeFailure",
+                        "staleAnchor",
+                        "positionInvalid",
+                        "actionFailed",
                         "other",
                       ]
                   recursionLevel:

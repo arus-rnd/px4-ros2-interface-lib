@@ -6,6 +6,8 @@
 #pragma once
 
 #include <Eigen/Eigen>
+#include <cstdint>
+#include <optional>
 #include <px4_msgs/msg/vehicle_local_position.hpp>
 #include <px4_ros2/common/context.hpp>
 #include <px4_ros2/utils/subscription.hpp>
@@ -14,6 +16,16 @@ namespace px4_ros2 {
 /** \ingroup odometry
  *  @{
  */
+
+/**
+ * @brief Snapshot of the local frame at one point in time, used to correct local coordinates for
+ * EKF2 resets that happen afterwards
+ */
+struct LocalFrameAnchor {
+  Eigen::Vector3f offset{Eigen::Vector3f::Zero()};  ///< running total of reset deltas at that time
+  uint32_t epoch{0};
+  uint64_t nonce{0};
+};
 
 /**
  * @brief Provides access to the vehicle's local position estimate
@@ -70,55 +82,33 @@ class OdometryLocalPosition : public Subscription<px4_msgs::msg::VehicleLocalPos
     return pos.dist_bottom;
   }
 
-  int ekfResetCountXY() const
-  {
-    const px4_msgs::msg::VehicleLocalPosition& pos = last();
-    return pos.xy_reset_counter;
-  }
+  /**
+   * @brief Get an anchor for the local frame as it is now
+   *
+   * Local coordinates computed now can later be corrected for EKF2 resets with
+   * offsetSince(anchor).
+   */
+  LocalFrameAnchor anchor() const { return {_reset_offset, _epoch, _nonce}; }
 
-  int ekfResetCountZ() const
-  {
-    const px4_msgs::msg::VehicleLocalPosition& pos = last();
-    return pos.z_reset_counter;
-  }
-
-  void setXyEkfResetCallback(std::function<void(const Eigen::Vector2f&)> on_xy_reset)
-  {
-    _on_xy_reset = std::move(on_xy_reset);
-  }
-
-  void setZEkfResetCallback(std::function<void(float)> on_z_reset)
-  {
-    _on_z_reset = std::move(on_z_reset);
-  }
-
-  void updateEkf2ResetCounters(const px4_msgs::msg::VehicleLocalPosition& pos)
-  {
-    if (!_ekf_counters_initialized) {
-      _xy_reset_counter = pos.xy_reset_counter;
-      _z_reset_counter = pos.z_reset_counter;
-      _ekf_counters_initialized = true;
-    }
-
-    if (_xy_reset_counter != pos.xy_reset_counter && _on_xy_reset) {
-      _on_xy_reset(Eigen::Vector2f(pos.delta_xy[0], pos.delta_xy[1]));
-    }
-
-    if (_z_reset_counter != pos.z_reset_counter && _on_z_reset) {
-      _on_z_reset(pos.delta_z);
-    }
-
-    _xy_reset_counter = pos.xy_reset_counter;
-    _z_reset_counter = pos.z_reset_counter;
-  }
+  /**
+   * @brief Shift of the local frame due to EKF2 resets since the anchor was taken
+   *
+   * Add the result to local coordinates computed at the anchor's time to get the same physical
+   * position in the current local frame.
+   *
+   * @return std::nullopt if the anchor is stale (a reset was missed, it comes from another instance
+   * or process, or no local position message was received yet)
+   */
+  std::optional<Eigen::Vector3f> offsetSince(const LocalFrameAnchor& anchor) const;
 
  private:
-  bool _ekf_counters_initialized{false};
-  unsigned int _xy_reset_counter{0};
-  std::function<void(const Eigen::Vector2f&)> _on_xy_reset{};
+  void updateResetOffset(const px4_msgs::msg::VehicleLocalPosition& pos);
 
-  unsigned int _z_reset_counter{0};
-  std::function<void(float)> _on_z_reset{};
+  Eigen::Vector3f _reset_offset{Eigen::Vector3f::Zero()};  ///< running total of reset deltas
+  uint32_t _epoch{0};     ///< incremented on the first message and on any missed reset
+  const uint64_t _nonce;  ///< random per instance, invalidates anchors across restarts
+  uint8_t _xy_reset_counter{0};
+  uint8_t _z_reset_counter{0};
 };
 
 /** @}*/

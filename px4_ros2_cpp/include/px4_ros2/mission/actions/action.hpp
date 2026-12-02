@@ -45,8 +45,23 @@ class ActionInterface {
    */
   virtual bool supportsResumeFromLanded() { return false; }
 
+  /**
+   * @brief Run the action
+   *
+   * @param handler handler to run modes, other actions and trajectories
+   * @param arguments arguments from the mission item, or from the calling action
+   * @param on_completed call when the action completed successfully
+   * @param on_failure call when the action failed, with the reason. Either the calling action's failure handler, 
+   * or aborts the mission. Pass it on to runMode(), runAction() and runTrajectory() to forward failures, or handle them yourself.
+   *
+   * @note A failing action must stop its own timers and continuous state (e.g. ActionStateKeeper)
+   * before calling on_failure. A failure that is handled by the caller does not deactivate actions
+   * or invalidate the ActionHandler, so anything left running keeps running. Only an unhandled
+   * failure ends in an abort, which deactivates all actions.
+   */
   virtual void run(const std::shared_ptr<ActionHandler>& handler, const ActionArguments& arguments,
-                   const std::function<void()>& on_completed) = 0;
+                   const std::function<void()>& on_completed,
+                   const FailureCallback& on_failure) = 0;
 
   /**
    * This is called when the mission gets deactivated, i.e., the user switches to a different mode,

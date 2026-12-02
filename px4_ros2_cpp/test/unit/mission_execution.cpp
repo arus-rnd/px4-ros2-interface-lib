@@ -203,8 +203,8 @@ class CustomActionTest : public px4_ros2::ActionInterface {
   std::string name() const override { return "customAction"; }
 
   void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
-           const px4_ros2::ActionArguments& arguments,
-           const std::function<void()>& on_completed) override
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
   {
     EXPECT_EQ(arguments.at<int>("customArgument"), 1234);
     on_completed();
@@ -272,8 +272,8 @@ class CustomActionTrajectoryTest : public px4_ros2::ActionInterface {
   std::string name() const override { return "customActionTrajectory"; }
 
   void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
-           const px4_ros2::ActionArguments& arguments,
-           const std::function<void()>& on_completed) override
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
   {
     // Run a custom trajectory
     auto mission = std::make_shared<px4_ros2::Mission>(
@@ -356,8 +356,8 @@ class CustomActionInterruptible : public px4_ros2::ActionInterface {
   std::string name() const override { return _name; }
 
   void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
-           const px4_ros2::ActionArguments& arguments,
-           const std::function<void()>& on_completed) override
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
   {
     ++_num_run_calls;
     if (_on_run(arguments)) {
@@ -1162,8 +1162,8 @@ class CustomActionCameraTriggerTest : public px4_ros2::ActionInterface {
   std::string name() const override { return "customActionCameraTrigger"; }
 
   void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
-           const px4_ros2::ActionArguments& arguments,
-           const std::function<void()>& on_completed) override
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
   {
     const auto action = arguments.at<std::string>("action");
     if (action == "start") {
@@ -1473,8 +1473,8 @@ class OnResumeWithState : public px4_ros2::ActionInterface {
   std::string name() const override { return "onResume"; }
 
   void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
-           const px4_ros2::ActionArguments& arguments,
-           const std::function<void()>& on_completed) override
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
   {
     const auto action = arguments.at<std::string>("action");
     if (action == "storeState") {
@@ -1622,8 +1622,8 @@ class CustomActionTriggerFailure : public px4_ros2::ActionInterface {
   std::string name() const override { return "customActionTriggerFailure"; }
 
   void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
-           const px4_ros2::ActionArguments& arguments,
-           const std::function<void()>& on_completed) override
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
   {
     _handler = handler;
     handler->runAction("nonExistentAction", {},
@@ -1725,8 +1725,8 @@ class CustomOnFailureAction : public px4_ros2::ActionInterface {
   std::string name() const override { return "onFailure"; }
 
   void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
-           const px4_ros2::ActionArguments& arguments,
-           const std::function<void()>& on_completed) override
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
   {
     const int recursion_level = arguments.at<int>("recursionLevel");
     const std::string reason = arguments.at<std::string>("reason");
@@ -1851,8 +1851,8 @@ class CustomActionReadyness : public px4_ros2::ActionInterface {
   }
 
   void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
-           const px4_ros2::ActionArguments& arguments,
-           const std::function<void()>& on_completed) override
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
   {
     on_completed();
   }
@@ -1929,4 +1929,145 @@ TEST_F(MissionExecutionTester, readyness)
     const auto expected = std::vector<std::string>{{"No mission"}};
     EXPECT_EQ(last_errors, expected);
   }
+}
+
+class LocalTrajectoryActionTest : public px4_ros2::ActionInterface {
+ public:
+  enum class FailureHandling {
+    Handle,   ///< Pass a callback that handles the failure
+    Default,  ///< Pass no callback (abort)
+    Forward,  ///< Pass the action's own on_failure (abort via the action's caller)
+  };
+
+  LocalTrajectoryActionTest(px4_ros2::ModeBase& mode, FailureHandling& failure_handling,
+                            std::optional<px4_ros2::FailureReason>& handled_reason)
+      : _failure_handling(failure_handling), _handled_reason(handled_reason)
+  {
+  }
+  std::string name() const override { return "localTrajectory"; }
+
+  void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
+  {
+    auto mission = std::make_shared<px4_ros2::Mission>(std::vector<px4_ros2::MissionItem>{
+        px4_ros2::Waypoint({1, 2, -3}, px4_ros2::MissionFrame::Local)});
+    switch (_failure_handling) {
+      case FailureHandling::Handle:
+        handler->runTrajectory(mission, on_completed, true,
+                               [this, handler, on_completed](px4_ros2::FailureReason reason) {
+                                 // A handled failure keeps the handler usable
+                                 EXPECT_TRUE(handler->isValid());
+                                 _handled_reason = reason;
+                                 on_completed();
+                               });
+        break;
+      case FailureHandling::Default:
+        handler->runTrajectory(mission, on_completed);
+        break;
+      case FailureHandling::Forward:
+        handler->runTrajectory(mission, on_completed, true, on_failure);
+        break;
+    }
+  }
+
+ private:
+  FailureHandling& _failure_handling;
+  std::optional<px4_ros2::FailureReason>& _handled_reason;
+};
+
+class OnFailureRecorderTest : public px4_ros2::ActionInterface {
+ public:
+  OnFailureRecorderTest(px4_ros2::ModeBase& mode, std::string& reason) : _reason(reason) {}
+  std::string name() const override { return "onFailure"; }
+  void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
+  {
+    _reason = arguments.at<std::string>("reason");
+  }
+
+ private:
+  std::string& _reason;
+};
+
+struct LocalTrajectoryResult {
+  bool completed{false};
+  std::optional<px4_ros2::FailureReason> handled_reason;
+  std::string abort_reason;
+};
+
+// Runs takeoff -> localTrajectory -> waypoint until the mission completes or aborts.
+// The fake autopilot does not publish local position, so every local anchor is stale.
+static LocalTrajectoryResult runLocalTrajectoryMission(
+    const std::shared_ptr<rclcpp::Node>& node, const std::shared_ptr<FakeAutopilot>& fake_autopilot,
+    LocalTrajectoryActionTest::FailureHandling failure_handling)
+{
+  const px4_ros2::Mission mission({px4_ros2::ActionItem("takeoff"),
+                                   px4_ros2::ActionItem("localTrajectory"),
+                                   px4_ros2::Waypoint({47.39820919, 8.54595214, 500})});
+  LocalTrajectoryResult result;
+  MissionExecutorTest mission_executor(
+      "my mission",
+      px4_ros2::MissionExecutor::Configuration()
+          .addCustomAction<LocalTrajectoryActionTest>(failure_handling, result.handled_reason)
+          .addCustomAction<OnFailureRecorderTest>(result.abort_reason)
+          .withTrajectoryExecutor<TrajectoryExecutorTest>(),
+      *node, fake_autopilot);
+
+  EXPECT_TRUE(mission_executor.doRegister());
+  mission_executor.setMission(mission);
+  mission_executor.onCompleted([&result] { result.completed = true; });
+  mission_executor.setModeAndArm(mission_executor.modeId());
+
+  EXPECT_TRUE(
+      waitFor(node, [&result] { return result.completed || !result.abort_reason.empty(); }));
+  return result;
+}
+
+TEST_F(MissionExecutionTester, localTrajectoryStaleAnchorHandled)
+{
+  const auto result = runLocalTrajectoryMission(
+      node, fake_autopilot, LocalTrajectoryActionTest::FailureHandling::Handle);
+  EXPECT_TRUE(result.completed);
+  EXPECT_EQ(result.handled_reason, px4_ros2::FailureReason::StaleAnchor);
+  EXPECT_TRUE(result.abort_reason.empty());
+}
+
+TEST_F(MissionExecutionTester, localTrajectoryStaleAnchorDefaultAborts)
+{
+  // No failure callback: the mission aborts with the reason
+  const auto result = runLocalTrajectoryMission(
+      node, fake_autopilot, LocalTrajectoryActionTest::FailureHandling::Default);
+  EXPECT_FALSE(result.completed);
+  EXPECT_EQ(result.abort_reason, "staleAnchor");
+  EXPECT_FALSE(result.handled_reason.has_value());
+}
+
+TEST_F(MissionExecutionTester, localTrajectoryStaleAnchorForwardedAborts)
+{
+  // Forwarded to the action's own on_failure, which the mission executor did not handle: aborts
+  const auto result = runLocalTrajectoryMission(
+      node, fake_autopilot, LocalTrajectoryActionTest::FailureHandling::Forward);
+  EXPECT_FALSE(result.completed);
+  EXPECT_EQ(result.abort_reason, "staleAnchor");
+  EXPECT_FALSE(result.handled_reason.has_value());
+}
+
+TEST_F(MissionExecutionTester, localWaypointsRejectedInMission)
+{
+  MissionExecutorTest mission_executor("my mission", px4_ros2::MissionExecutor::Configuration(),
+                                       *node, fake_autopilot);
+  ASSERT_TRUE(mission_executor.doRegister());
+  std::vector<std::string> errors;
+  bool ready{true};
+  mission_executor.onReadynessUpdate([&](bool r, const std::vector<std::string>& e) {
+    ready = r;
+    errors = e;
+  });
+  mission_executor.setMission(px4_ros2::Mission(std::vector<px4_ros2::MissionItem>{
+      px4_ros2::Waypoint({1, 2, -3}, px4_ros2::MissionFrame::Local)}));
+  EXPECT_TRUE(waitFor(node, [&] { return !ready; }));
+  ASSERT_EQ(errors.size(), 1U);
+  EXPECT_NE(errors[0].find("local waypoints"), std::string::npos);
 }

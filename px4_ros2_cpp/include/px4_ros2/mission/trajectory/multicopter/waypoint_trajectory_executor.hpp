@@ -25,12 +25,7 @@ namespace px4_ros2::multicopter {
  * from the default PX4 implementation
  * @ingroup mission_multicopter
  *
- *
- * @note on local position waypoints. To allow sending local position waypoints, ekf resets must be
- * accumulated in the trajectory executor. In order to send the the correct setpoints in the updated
- * shifted frame. Any executor that wishes to use goto setpoints (global or local) should inherit
- * from this class (as it already implements the logic for ekf resets and multiplexing global and
- * local sps).
+ * Local waypoints are shifted by TrajectoryConfig::local_frame_offset() to correct for EKF2 resets.
  */
 class WaypointTrajectoryExecutor : public TrajectoryExecutorInterface {
  public:
@@ -51,12 +46,6 @@ class WaypointTrajectoryExecutor : public TrajectoryExecutorInterface {
   bool navigationItemTypeSupported(NavigationItemType type) override;
   bool frameSupported(MissionFrame frame) override;
 
-  /**
-   * @brief Load a new trajectory and start executing it.
-   * Resets the EKF reset accumulator and sets the current index to the start index.
-   *
-   * @param config Trajectory configuration
-   */
   void runTrajectory(const TrajectoryConfig& config) override;
   void updateSetpoint() override;
 
@@ -76,7 +65,6 @@ class WaypointTrajectoryExecutor : public TrajectoryExecutorInterface {
   std::shared_ptr<MulticopterGotoGlobalSetpointType> _setpoint_glob;
   std::shared_ptr<MulticopterGotoSetpointType> _setpoint_local;
   std::optional<int> _current_index;
-  Eigen::Vector3f _ekf_reset_delta{Eigen::Vector3f::Zero()};  ///< accumulated local frame shift
   rclcpp::Node& _node;
 };
 

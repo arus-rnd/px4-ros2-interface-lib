@@ -19,8 +19,8 @@ class PickupAction : public px4_ros2::ActionInterface {
   bool supportsResumeFromLanded() override { return true; }
 
   void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
-           const px4_ros2::ActionArguments& arguments,
-           const std::function<void()>& on_completed) override
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
   {
     // If currently landed, we proceed with the takeoff.
     // If that is interrupted, we don't want to land again, so we keep track of this state.
@@ -31,9 +31,10 @@ class PickupAction : public px4_ros2::ActionInterface {
     if (landed || resuming_from_landed) {
       _continuing_from_landed = true;
 
-      const auto continue_after_takeoff = [handler, on_completed] {
+      const auto continue_after_takeoff = [handler, on_completed, on_failure] {
         handler->controlAutoSetHome(true);
-        handler->runAction("hold", px4_ros2::ActionArguments{{{"delay", 5}}}, on_completed);
+        handler->runAction("hold", px4_ros2::ActionArguments{{{"delay", 5}}}, on_completed,
+                           on_failure);
       };
 
       if (resuming_from_landed) {
@@ -43,7 +44,7 @@ class PickupAction : public px4_ros2::ActionInterface {
         RCLCPP_INFO(_node.get_logger(), "Running pickup action from landed");
         const float altitude =
             arguments.contains("altitude") ? arguments.at<float>("altitude") : NAN;
-        handler->runModeTakeoff(altitude, NAN, continue_after_takeoff);
+        handler->runModeTakeoff(altitude, NAN, continue_after_takeoff, on_failure);
       }
 
     } else {

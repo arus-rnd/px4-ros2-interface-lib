@@ -10,6 +10,7 @@
 #include <px4_ros2/mission/actions/action.hpp>
 #include <px4_ros2/mission/mission.hpp>
 #include <px4_ros2/mission/trajectory/trajectory_executor.hpp>
+#include <px4_ros2/odometry/local_position.hpp>
 #include <px4_ros2/vehicle_state/land_detected.hpp>
 #include <vector>
 
@@ -240,14 +241,6 @@ class MissionExecutor {
 
  private:
   using ActionID = int;
-  enum class AbortReason {
-    Other,
-    ModeFailure,
-    TrajectoryFailure,
-    NoValidMission,
-    ActionDoesNotExist,
-  };
-  static std::string abortReasonStr(AbortReason reason);
 
   void checkArmingAndRunConditions(HealthAndArmingCheckReporter& reporter);
   void checkReadynessAndReport();
@@ -258,7 +251,7 @@ class MissionExecutor {
   bool isReady() const { return _has_valid_mission && _actions_ready; }
 
   void runMode(ModeBase::ModeID mode_id, const std::function<void()>& on_completed,
-               const std::function<void()>& on_failure = nullptr);
+               const FailureCallback& on_failure = nullptr);
   /**
    * @brief Trigger a takeoff
    * @param altitude optional altitude AMSL [m], set to NAN to use the vehicle default
@@ -268,11 +261,20 @@ class MissionExecutor {
    * called instead)
    */
   void runModeTakeoff(float altitude, float heading, const std::function<void()>& on_completed,
-                      const std::function<void()>& on_failure = nullptr);
+                      const FailureCallback& on_failure = nullptr);
   void runAction(const std::string& action_name, const ActionArguments& arguments,
-                 const std::function<void()>& on_completed);
+                 const std::function<void()>& on_completed,
+                 const FailureCallback& on_failure = nullptr);
+  /**
+   * @param on_failure runtime failures (StaleAnchor, PositionInvalid); aborts if not set
+   * @param anchor frame the local waypoints were computed in, captured in the local_frame_offset
+   * closure. Not set: the current frame. 
+   * MUST be set if the waypoints were computed before an asynchronous call or came from another action, otherwise resets in between are lost.
+   */
   void runTrajectory(const std::shared_ptr<Mission>& trajectory, int start_index, int end_index,
-                     const std::function<void(int)>& on_index_reached, bool stop_at_last_item);
+                     const std::function<void(int)>& on_index_reached, bool stop_at_last_item,
+                     const FailureCallback& on_failure = nullptr,
+                     const std::optional<LocalFrameAnchor>& anchor = std::nullopt);
 
   void runNextMissionItem();
   void runCurrentMissionItem(bool resuming);
@@ -285,7 +287,12 @@ class MissionExecutor {
 
   void setCurrentMissionIndex(int index);
 
-  void abort(AbortReason reason);
+  void abort(FailureReason reason);
+  /**
+   * Failure callback that aborts the mission, unless the current action handler got invalidated
+   * in the meantime (e.g. the mission was deactivated or aborted already)
+   */
+  FailureCallback abortOnFailure();
   void invalidateActionHandler();
 
   void savePersistentState();
@@ -328,6 +335,7 @@ class MissionExecutor {
   std::optional<rclcpp::Time> _trajectory_update_warn;
 
   std::shared_ptr<TrajectoryExecutorInterface> _trajectory_executor;
+  std::shared_ptr<OdometryLocalPosition> _local_position;  ///< tracks EKF2 resets for local frames
   std::map<std::string, std::shared_ptr<ActionInterface>> _actions;
   std::shared_ptr<Mission> _mission;
   TrajectoryOptions _trajectory_options;  ///< current trajectory options
@@ -379,8 +387,13 @@ class ActionHandler {
  public:
   explicit ActionHandler(MissionExecutor& mission_executor) : _mission_executor(mission_executor) {}
 
+  /**
+   * @brief Run a mode
+   * @param on_failure optional callback on failure (FailureReason::ModeFailure). If not set, the
+   * mission is aborted. Pass the action's own on_failure to forward the failure to its caller.
+   */
   void runMode(ModeBase::ModeID mode_id, const std::function<void()>& on_completed,
-               const std::function<void()>& on_failure = nullptr)
+               const FailureCallback& on_failure = nullptr)
   {
     if (!_valid) {
       RCLCPP_WARN(_mission_executor._node.get_logger(), "ActionHandler is not valid anymore");
@@ -397,7 +410,7 @@ class ActionHandler {
    * called instead)
    */
   void runModeTakeoff(float altitude, float heading, const std::function<void()>& on_completed,
-                      const std::function<void()>& on_failure = nullptr)
+                      const FailureCallback& on_failure = nullptr)
   {
     if (!_valid) {
       RCLCPP_WARN(_mission_executor._node.get_logger(), "ActionHandler is not valid anymore");
@@ -405,18 +418,46 @@ class ActionHandler {
     }
     _mission_executor.runModeTakeoff(altitude, heading, on_completed, on_failure);
   }
+  /**
+   * @brief Run another action
+   * @param on_failure optional callback when the action fails. If not set, the mission is aborted.
+   * Pass the calling action's own on_failure to forward the failure to its caller.
+   */
   void runAction(const std::string& action_name, const ActionArguments& arguments,
-                 const std::function<void()>& on_completed)
+                 const std::function<void()>& on_completed,
+                 const FailureCallback& on_failure = nullptr)
   {
     if (!_valid) {
       RCLCPP_WARN(_mission_executor._node.get_logger(), "ActionHandler is not valid anymore");
       return;
     }
-    _mission_executor.runAction(action_name, arguments, on_completed);
+    _mission_executor.runAction(action_name, arguments, on_completed, on_failure);
   }
-  
+
+  /**
+   * @brief Run a custom trajectory
+   *
+   * Local waypoints are shifted by all EKF2 resets since the anchor.
+   *
+   * @param on_failure runtime failures (StaleAnchor, PositionInvalid); aborts if not set. May be
+   * called synchronously, so bound retries. Invalid trajectories always abort.
+   * @param anchor frame the local waypoints were computed in. Not set: the current frame. MUST be
+   * set (from localFrameAnchor()) if the waypoints were computed before an asynchronous call or
+   * came from another action, otherwise resets in between are lost.
+   */
   void runTrajectory(const std::shared_ptr<Mission>& trajectory,
-                     const std::function<void()>& on_completed, bool stop_at_last_item = true);
+                     const std::function<void()>& on_completed, bool stop_at_last_item = true,
+                     const FailureCallback& on_failure = nullptr,
+                     const std::optional<LocalFrameAnchor>& anchor = std::nullopt);
+
+  /**
+   * @brief Get an anchor for the local frame as it is now
+   *
+   * Store it together with local coordinates computed now, and pass it to runTrajectory() if the
+   * coordinates are used after an asynchronous step, or pass it with the coordinates in the
+   * ActionArguments of another action (it can be serialized to JSON).
+   */
+  LocalFrameAnchor localFrameAnchor() const { return _mission_executor._local_position->anchor(); }
 
   /**
    * @brief get the current trajectory config options

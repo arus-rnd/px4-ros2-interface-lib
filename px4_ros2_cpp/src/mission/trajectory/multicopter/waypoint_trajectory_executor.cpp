@@ -5,8 +5,6 @@
 
 #include <px4_ros2/mission/trajectory/multicopter/waypoint_trajectory_executor.hpp>
 
-#include "px4_ros2/mission/mission.hpp"
-
 using namespace px4_ros2::literals;  // NOLINT
 
 namespace px4_ros2::multicopter {
@@ -38,14 +36,6 @@ void WaypointTrajectoryExecutor::runTrajectory(const TrajectoryConfig& config)
 {
   _current_trajectory = config;
   _current_index = config.start_index;
-  _ekf_reset_delta.setZero();
-
-  _vehicle_local_position->setXyEkfResetCallback([this](const Eigen::Vector2f& xy_reset_delta) {
-    this->_ekf_reset_delta.head<2>() += xy_reset_delta;
-  });
-
-  _vehicle_local_position->setZEkfResetCallback(
-      [this](float z_reset_delta) { this->_ekf_reset_delta.z() += z_reset_delta; });
 }
 
 void WaypointTrajectoryExecutor::updateSetpoint()
@@ -66,15 +56,20 @@ void WaypointTrajectoryExecutor::updateSetpoint()
   if ((waypoint.frame == MissionFrame::Global && !_vehicle_global_position->positionValid()) ||
       (waypoint.frame == MissionFrame::Local && !(_vehicle_local_position->positionXYValid() &&
                                                   _vehicle_local_position->positionZValid()))) {
-    RCLCPP_ERROR(_node.get_logger(), "Position not valid, aborting");
-    _current_trajectory.on_failure();
+    RCLCPP_ERROR(_node.get_logger(), "Position not valid");
+    _current_trajectory.on_failure(FailureReason::PositionInvalid);
     return;
   }
 
   // EKF resets only shift the local frame, global waypoints stay as they are
   Waypoint waypoint_shifted = waypoint;
   if (waypoint.frame == MissionFrame::Local) {
-    waypoint_shifted.coordinate += _ekf_reset_delta.cast<double>();
+    const auto offset = _current_trajectory.local_frame_offset();
+    if (!offset) {
+      _current_trajectory.on_failure(FailureReason::StaleAnchor);
+      return;
+    }
+    waypoint_shifted.coordinate += offset->cast<double>();
   }
 
   std::optional<float> heading_target_rad{};
