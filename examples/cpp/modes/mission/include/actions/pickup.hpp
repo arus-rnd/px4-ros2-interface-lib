@@ -52,13 +52,16 @@ class PickupAction : public px4_ros2::ActionInterface {
       RCLCPP_INFO(_node.get_logger(), "Running pickup action (in-air)");
 
       // Go to Hold for a few seconds, then land
-      handler->runAction("hold", px4_ros2::ActionArguments{{{"delay", 5}}}, [handler] {
-        // Prevent PX4 from updating the home position on the next takeoff
-        handler->controlAutoSetHome(false);
-        // The vehicle disarms after landing, and we don't want to continue with the mission
-        // immediately
-        handler->runMode(px4_ros2::ModeBase::kModeIDLand, [] {});
-      });
+      handler->runAction(
+          "hold", px4_ros2::ActionArguments{{{"delay", 5}}},
+          [handler, on_failure] {
+            // Prevent PX4 from updating the home position on the next takeoff
+            handler->controlAutoSetHome(false);
+            // The vehicle disarms after landing, and we don't want to continue with the mission
+            // immediately
+            handler->runMode(px4_ros2::ModeBase::kModeIDLand, [] {}, on_failure);
+          },
+          on_failure);
     }
   }
 

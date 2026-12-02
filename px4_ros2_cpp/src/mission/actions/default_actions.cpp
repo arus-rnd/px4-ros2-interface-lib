@@ -108,7 +108,7 @@ void OnResume::navigateToPreviousWaypoint(const std::shared_ptr<ActionHandler>& 
                    // Mission waypoints are always global, see MissionFrame::Local
                    const auto mission =
                        std::make_shared<Mission>(std::vector<MissionItem>{waypoint});
-                   handler->runTrajectory(mission, on_completed, false, on_failure);
+                   handler->runTrajectory(mission, on_completed, on_failure, false);
                    trajectory_run = true;
                  }},
                  navigation_item->data);

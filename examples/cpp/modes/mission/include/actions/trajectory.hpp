@@ -20,6 +20,6 @@ class CustomTrajectoryAction : public px4_ros2::ActionInterface {
     auto mission = std::make_shared<px4_ros2::Mission>(
         std::vector<px4_ros2::MissionItem>{px4_ros2::Waypoint({47.39820919, 8.54595214, 500}),
                                            px4_ros2::Waypoint({47.39820919, 8.54595214, 510})});
-    handler->runTrajectory(mission, on_completed, true, on_failure);
+    handler->runTrajectory(mission, on_completed, on_failure);
   }
 };

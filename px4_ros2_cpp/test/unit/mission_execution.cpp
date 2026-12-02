@@ -279,7 +279,7 @@ class CustomActionTrajectoryTest : public px4_ros2::ActionInterface {
     auto mission = std::make_shared<px4_ros2::Mission>(
         std::vector<px4_ros2::MissionItem>{px4_ros2::Waypoint({47.39820919, 8.54595214, 400}),
                                            px4_ros2::Waypoint({47.39820919, 8.54595214, 410})});
-    handler->runTrajectory(mission, on_completed);
+    handler->runTrajectory(mission, on_completed, on_failure);
   }
 };
 TEST_F(MissionExecutionTester, customActionTrajectory)
@@ -1626,8 +1626,9 @@ class CustomActionTriggerFailure : public px4_ros2::ActionInterface {
            const px4_ros2::FailureCallback& on_failure) override
   {
     _handler = handler;
-    handler->runAction("nonExistentAction", {},
-                       [] { EXPECT_TRUE(false) << "on_completed called, but should never be"; });
+    handler->runAction(
+        "nonExistentAction", {},
+        [] { EXPECT_TRUE(false) << "on_completed called, but should never be"; }, nullptr);
 
     // Call on_completed, which must not do anything, since the action failed and abort was called
     on_completed();
@@ -1737,8 +1738,9 @@ class CustomOnFailureAction : public px4_ros2::ActionInterface {
     RCLCPP_INFO(_node.get_logger(),
                 "Failure handling: recursion level: %i, reason: %s, current index: %i",
                 recursion_level, reason.c_str(), index);
-    handler->runAction("nonExistentAction", {},
-                       [] { EXPECT_TRUE(false) << "on_completed called, but should never be"; });
+    handler->runAction(
+        "nonExistentAction", {},
+        [] { EXPECT_TRUE(false) << "on_completed called, but should never be"; }, nullptr);
   }
 
  private:
@@ -1934,9 +1936,10 @@ TEST_F(MissionExecutionTester, readyness)
 class LocalTrajectoryActionTest : public px4_ros2::ActionInterface {
  public:
   enum class FailureHandling {
-    Handle,   ///< Pass a callback that handles the failure
-    Default,  ///< Pass no callback (abort)
-    Forward,  ///< Pass the action's own on_failure (abort via the action's caller)
+    Handle,    ///< Pass a callback that handles the failure
+    Default,   ///< Pass nullptr (abort)
+    Forward,   ///< Pass the action's own on_failure (abort via the action's caller)
+    NoAnchor,  ///< Handle the failure, but pass no anchor (invalid input, always aborts)
   };
 
   LocalTrajectoryActionTest(px4_ros2::ModeBase& mode, FailureHandling& failure_handling,
@@ -1954,19 +1957,27 @@ class LocalTrajectoryActionTest : public px4_ros2::ActionInterface {
         px4_ros2::Waypoint({1, 2, -3}, px4_ros2::MissionFrame::Local)});
     switch (_failure_handling) {
       case FailureHandling::Handle:
-        handler->runTrajectory(mission, on_completed, true,
-                               [this, handler, on_completed](px4_ros2::FailureReason reason) {
-                                 // A handled failure keeps the handler usable
-                                 EXPECT_TRUE(handler->isValid());
-                                 _handled_reason = reason;
-                                 on_completed();
-                               });
+        handler->runTrajectory(
+            mission, on_completed,
+            [this, handler, on_completed](px4_ros2::FailureReason reason) {
+              // A handled failure keeps the handler usable
+              EXPECT_TRUE(handler->isValid());
+              _handled_reason = reason;
+              on_completed();
+            },
+            true, handler->localFrameAnchor());
         break;
       case FailureHandling::Default:
-        handler->runTrajectory(mission, on_completed);
+        handler->runTrajectory(mission, on_completed, nullptr, true, handler->localFrameAnchor());
         break;
       case FailureHandling::Forward:
-        handler->runTrajectory(mission, on_completed, true, on_failure);
+        handler->runTrajectory(mission, on_completed, on_failure, true,
+                               handler->localFrameAnchor());
+        break;
+      case FailureHandling::NoAnchor:
+        handler->runTrajectory(mission, on_completed, [this](px4_ros2::FailureReason reason) {
+          _handled_reason = reason;
+        });
         break;
     }
   }
@@ -2027,8 +2038,8 @@ static LocalTrajectoryResult runLocalTrajectoryMission(
 
 TEST_F(MissionExecutionTester, localTrajectoryStaleAnchorHandled)
 {
-  const auto result = runLocalTrajectoryMission(
-      node, fake_autopilot, LocalTrajectoryActionTest::FailureHandling::Handle);
+  const auto result = runLocalTrajectoryMission(node, fake_autopilot,
+                                                LocalTrajectoryActionTest::FailureHandling::Handle);
   EXPECT_TRUE(result.completed);
   EXPECT_EQ(result.handled_reason, px4_ros2::FailureReason::StaleAnchor);
   EXPECT_TRUE(result.abort_reason.empty());
@@ -2051,6 +2062,16 @@ TEST_F(MissionExecutionTester, localTrajectoryStaleAnchorForwardedAborts)
       node, fake_autopilot, LocalTrajectoryActionTest::FailureHandling::Forward);
   EXPECT_FALSE(result.completed);
   EXPECT_EQ(result.abort_reason, "staleAnchor");
+  EXPECT_FALSE(result.handled_reason.has_value());
+}
+
+TEST_F(MissionExecutionTester, localTrajectoryWithoutAnchorAborts)
+{
+  // A missing anchor is invalid input: aborts even though on_failure would handle it
+  const auto result = runLocalTrajectoryMission(
+      node, fake_autopilot, LocalTrajectoryActionTest::FailureHandling::NoAnchor);
+  EXPECT_FALSE(result.completed);
+  EXPECT_EQ(result.abort_reason, "trajectoryFailure");
   EXPECT_FALSE(result.handled_reason.has_value());
 }
 

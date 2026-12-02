@@ -678,9 +678,9 @@ void MissionExecutor::runTrajectory(const std::shared_ptr<Mission>& trajectory, 
 
   const FailureCallback trajectory_on_failure = on_failure ? on_failure : abortOnFailure();
 
-  const LocalFrameAnchor resolved_anchor = anchor.value_or(_local_position->anchor());
-  const auto local_frame_offset = [local_position = _local_position, resolved_anchor] {
-    return local_position->offsetSince(resolved_anchor);
+  const auto local_frame_offset = [local_position = _local_position,
+                                   anchor]() -> std::optional<Eigen::Vector3f> {
+    return anchor ? local_position->offsetSince(*anchor) : std::nullopt;
   };
 
   // Fail before sending any setpoint if local waypoints cannot be shifted
@@ -690,6 +690,13 @@ void MissionExecutor::runTrajectory(const std::shared_ptr<Mission>& trajectory, 
         return navigation_item &&
                std::get<Waypoint>(navigation_item->data).frame == MissionFrame::Local;
       });
+
+  if (has_local_waypoint && !anchor) {
+    // Invalid input is a programming error, so it always aborts (not passed to on_failure)
+    RCLCPP_ERROR(_node.get_logger(), "Trajectory contains local waypoints, but no anchor");
+    abort(FailureReason::TrajectoryFailure);
+    return;
+  }
 
   if (has_local_waypoint && !local_frame_offset()) {
     trajectory_on_failure(FailureReason::StaleAnchor);
@@ -918,8 +925,8 @@ void MissionExecutor::setActivityInfo(const std::optional<std::string>& activity
 }
 
 void ActionHandler::runTrajectory(const std::shared_ptr<Mission>& trajectory,
-                                  const std::function<void()>& on_completed, bool stop_at_last_item,
-                                  const FailureCallback& on_failure,
+                                  const std::function<void()>& on_completed,
+                                  const FailureCallback& on_failure, bool stop_at_last_item,
                                   const std::optional<LocalFrameAnchor>& anchor)
 {
   if (!_valid) {
