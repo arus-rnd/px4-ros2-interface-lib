@@ -101,14 +101,11 @@ void OnResume::navigateToPreviousWaypoint(const std::shared_ptr<ActionHandler>& 
     if (const auto* navigation_item =
             std::get_if<NavigationItem>(&handler->mission().items()[index])) {
       std::visit(util::Overloaded{[&](const Waypoint& waypoint) {
-                   switch (waypoint.frame) {
-                     case MissionFrame::Global:
-                       const auto mission =
-                           std::make_shared<Mission>(std::vector<MissionItem>{waypoint});
-                       handler->runTrajectory(mission, on_completed, false);
-                       trajectory_run = true;
-                       break;
-                   }
+                   // All frames are supposed to be supported
+                   const auto mission =
+                       std::make_shared<Mission>(std::vector<MissionItem>{waypoint});
+                   handler->runTrajectory(mission, on_completed, false);
+                   trajectory_run = true;
                  }},
                  navigation_item->data);
     }

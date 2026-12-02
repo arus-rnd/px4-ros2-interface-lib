@@ -46,9 +46,16 @@ class ActionArguments {
   std::shared_ptr<nlohmann::json> _data;
 };
 
+/**
+  * @brief Mission frame types
+  *
+  * @note Local frame setpoints must respect the ekf2 rests and be shifted accordingly. The action or
+  * 
+ */
 enum class MissionFrame {
   Global,  ///< WGS84 latitude/longitude and altitude is mean sea level (MSL), corresponds to
            ///< MAV_FRAME_GLOBAL
+  Local,   ///< Local NED frame, corresponds to MAV_FRAME_LOCAL_NED
 };
 
 static inline std::string missionFrameStr(MissionFrame frame)
@@ -56,6 +63,8 @@ static inline std::string missionFrameStr(MissionFrame frame)
   switch (frame) {
     case MissionFrame::Global:
       return "global";
+    case MissionFrame::Local:
+      return "local";
   }
   return "unknown";
 }

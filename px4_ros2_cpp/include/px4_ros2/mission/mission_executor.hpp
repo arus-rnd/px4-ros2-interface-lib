@@ -414,6 +414,7 @@ class ActionHandler {
     }
     _mission_executor.runAction(action_name, arguments, on_completed);
   }
+  
   void runTrajectory(const std::shared_ptr<Mission>& trajectory,
                      const std::function<void()>& on_completed, bool stop_at_last_item = true);
 

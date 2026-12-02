@@ -278,6 +278,8 @@ void from_json(const nlohmann::json& j, Waypoint& o)
   const auto frame = j.at("frame").get<std::string>();
   if (frame == "global") {
     o.frame = MissionFrame::Global;
+  } else if (frame == "local") {
+    o.frame = MissionFrame::Local;
   } else {
     throw nlohmann::json::other_error::create(0, "Unknown frame: " + frame, &j);
   }
@@ -290,6 +292,9 @@ void to_json(nlohmann::json& j, const Waypoint& o)
   switch (o.frame) {
     case MissionFrame::Global:
       j["frame"] = "global";
+      break;
+    case MissionFrame::Local:
+      j["frame"] = "local";
       break;
   }
   j["x"] = o.coordinate(0);

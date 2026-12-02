@@ -35,8 +35,8 @@ class TrajectoryExecutorInterface {
     std::function<void(int)> on_index_reached;
     std::function<void()> on_failure;
   };
-  virtual void runTrajectory(const TrajectoryConfig& config) = 0;
 
+  virtual void runTrajectory(const TrajectoryConfig& config) = 0;
   virtual void updateSetpoint() = 0;
 };
 

@@ -69,6 +69,56 @@ class OdometryLocalPosition : public Subscription<px4_msgs::msg::VehicleLocalPos
     const px4_msgs::msg::VehicleLocalPosition& pos = last();
     return pos.dist_bottom;
   }
+
+  int ekfResetCountXY() const
+  {
+    const px4_msgs::msg::VehicleLocalPosition& pos = last();
+    return pos.xy_reset_counter;
+  }
+
+  int ekfResetCountZ() const
+  {
+    const px4_msgs::msg::VehicleLocalPosition& pos = last();
+    return pos.z_reset_counter;
+  }
+
+  void setXyEkfResetCallback(std::function<void(const Eigen::Vector2f&)> on_xy_reset)
+  {
+    _on_xy_reset = std::move(on_xy_reset);
+  }
+
+  void setZEkfResetCallback(std::function<void(float)> on_z_reset)
+  {
+    _on_z_reset = std::move(on_z_reset);
+  }
+
+  void updateEkf2ResetCounters(const px4_msgs::msg::VehicleLocalPosition& pos)
+  {
+    if (!_ekf_counters_initialized) {
+      _xy_reset_counter = pos.xy_reset_counter;
+      _z_reset_counter = pos.z_reset_counter;
+      _ekf_counters_initialized = true;
+    }
+
+    if (_xy_reset_counter != pos.xy_reset_counter && _on_xy_reset) {
+      _on_xy_reset(Eigen::Vector2f(pos.delta_xy[0], pos.delta_xy[1]));
+    }
+
+    if (_z_reset_counter != pos.z_reset_counter && _on_z_reset) {
+      _on_z_reset(pos.delta_z);
+    }
+
+    _xy_reset_counter = pos.xy_reset_counter;
+    _z_reset_counter = pos.z_reset_counter;
+  }
+
+ private:
+  bool _ekf_counters_initialized{false};
+  unsigned int _xy_reset_counter{0};
+  std::function<void(const Eigen::Vector2f&)> _on_xy_reset{};
+
+  unsigned int _z_reset_counter{0};
+  std::function<void(float)> _on_z_reset{};
 };
 
 /** @}*/

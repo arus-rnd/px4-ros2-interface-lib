@@ -19,6 +19,8 @@ OdometryLocalPosition::OdometryLocalPosition(Context& context, bool local_positi
   }
   requirements.local_alt = true;
   context.setRequirement(requirements);
+
+  onUpdate([this](auto&& msg) { updateEkf2ResetCounters(std::forward<decltype(msg)>(msg)); });
 }
 
 }  // namespace px4_ros2

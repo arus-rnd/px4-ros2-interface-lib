@@ -20,7 +20,11 @@ namespace px4_ros2 {
  */
 class OdometryGlobalPosition : public Subscription<px4_msgs::msg::VehicleGlobalPosition> {
  public:
-  explicit OdometryGlobalPosition(Context& context);
+  /**
+   * setting global_position_is_optional to true allows to create a mode that uses global position
+   * data but does not require it to be available (positionValid() must then be checked before use)
+   */
+  explicit OdometryGlobalPosition(Context& context, bool global_position_is_optional = false);
 
   /**
    * Check if the last vehicle's global position is valid.
