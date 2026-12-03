@@ -1,4 +1,3 @@
-$id: https://example.com/schema.json
 $schema: https://json-schema.org/draft/2020-12/schema
 description: Schema for mission JSON files
 # A JSON file can be validated with `check-jsonschema --schemafile schema.yaml file.json`
@@ -55,27 +54,7 @@ properties:
                 properties:
                   type: { const: "navigation" }
                   navigationType: { const: "waypoint" }
-              then:
-                properties:
-                  frame:
-                    description: |
-                      Frame type, one of:
-                      - global: WGS84 latitude/longitude and altitude is mean sea level (MSL), corresponds to MAV_FRAME_GLOBAL
-                    enum: ["global"]
-                  x:
-                    description: X position, depending on the frame type
-                    type: number
-                  y:
-                    description: Y position, depending on the frame type
-                    type: number
-                  z:
-                    description: Z position, depending on the frame type
-                    type: number
-                  id: { type: string }
-                  type: { type: string }
-                  navigationType: { type: string }
-                required: [x, y, z, frame]
-                additionalProperties: false
+              then: { $ref: "waypoint.yaml" }
 
             # Internal actions (should not be used in mission files)
             - if:

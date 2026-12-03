@@ -1,0 +1,24 @@
+$id: https://raw.githubusercontent.com/arus-rnd/px4-ros2-interface-lib/1.18.0/mission/waypoint.yaml
+$schema: https://json-schema.org/draft/2020-12/schema
+description: Mission item of type 'navigation' with navigationType 'waypoint'
+type: object
+properties:
+  frame:
+    description: |
+      Frame type, one of:
+      - global: WGS84 latitude/longitude and altitude is mean sea level (MSL), corresponds to MAV_FRAME_GLOBAL
+    enum: ["global"]
+  x:
+    description: X position, depending on the frame type
+    type: number
+  y:
+    description: Y position, depending on the frame type
+    type: number
+  z:
+    description: Z position, depending on the frame type
+    type: number
+  id: { type: string }
+  type: { type: string }
+  navigationType: { type: string }
+required: [x, y, z, frame]
+additionalProperties: false
