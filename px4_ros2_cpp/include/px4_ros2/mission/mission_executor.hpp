@@ -265,11 +265,6 @@ class MissionExecutor {
   void runAction(const std::string& action_name, const ActionArguments& arguments,
                  const std::function<void()>& on_completed,
                  const FailureCallback& on_failure = nullptr);
-  /**
-   * @param on_failure runtime failures (StaleAnchor, PositionInvalid); aborts if not set
-   * @param anchor frame the local waypoints were computed in, captured in the local_frame_offset
-   * closure. Required if the trajectory has local waypoints, otherwise it aborts.
-   */
   void runTrajectory(const std::shared_ptr<Mission>& trajectory, int start_index, int end_index,
                      const std::function<void(int)>& on_index_reached, bool stop_at_last_item,
                      const FailureCallback& on_failure = nullptr,
@@ -287,7 +282,7 @@ class MissionExecutor {
   void setCurrentMissionIndex(int index);
 
   void abort(FailureReason reason);
-  
+
   FailureCallback forwardMitigableOrAbort(const FailureCallback& on_failure);
   void invalidateActionHandler();
 

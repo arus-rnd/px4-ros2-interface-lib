@@ -31,9 +31,9 @@ class WaypointTrajectoryExecutor : public TrajectoryExecutorInterface {
  public:
   /**
    * The mode requires local position: if it becomes invalid, PX4's configured failsafe takes
-   * over. Global position is optional, since GNSS can be spotty when near walls. 
-   * 
-   * If a global waypoint is reached without a valid global position fails the trajectory 
+   * over. Global position is optional, since GNSS can be spotty when near walls.
+   *
+   * If a global waypoint is reached without a valid global position fails the trajectory
    * with FailureReason::PositionInvalid, which aborts the mission.
    */
   explicit WaypointTrajectoryExecutor(ModeBase& mode, float acceptance_radius = 2.0f);
@@ -59,7 +59,7 @@ class WaypointTrajectoryExecutor : public TrajectoryExecutorInterface {
   std::shared_ptr<OdometryGlobalPosition> _vehicle_global_position;
   std::shared_ptr<OdometryLocalPosition> _vehicle_local_position;
   std::shared_ptr<OdometryAttitude> _vehicle_attitude;
-  std::shared_ptr<MulticopterGotoGlobalSetpointType> _setpoint_glob;
+  std::shared_ptr<MulticopterGotoGlobalSetpointType> _setpoint_global;
   std::shared_ptr<MulticopterGotoSetpointType> _setpoint_local;
   std::optional<int> _current_index;
   rclcpp::Node& _node;

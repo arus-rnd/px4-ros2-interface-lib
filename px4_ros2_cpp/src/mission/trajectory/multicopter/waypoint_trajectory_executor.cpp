@@ -14,10 +14,10 @@ WaypointTrajectoryExecutor::WaypointTrajectoryExecutor(ModeBase& mode, float acc
   // clang-format off
   // Global position is optional (GNSS can be spotty): checked per global waypoint instead.
   // Local position is required: if it goes invalid, PX4's configured failsafe takes over.
-  _setpoint_glob = std::make_shared<MulticopterGotoGlobalSetpointType>(mode, true);
+  _setpoint_global = std::make_shared<MulticopterGotoGlobalSetpointType>(mode, true);
   _setpoint_local = std::make_shared<MulticopterGotoSetpointType>(mode);
   _vehicle_global_position = std::make_shared<OdometryGlobalPosition>(mode, true);
-  _vehicle_local_position = std::make_shared<OdometryLocalPosition>(mode, false);
+  _vehicle_local_position = std::make_shared<OdometryLocalPosition>(mode);
   _vehicle_attitude = std::make_shared<OdometryAttitude>(mode);
   // clang-format on
 }
@@ -43,6 +43,7 @@ void WaypointTrajectoryExecutor::updateSetpoint()
   if (!_current_index) {
     return;
   }
+
   const auto* navigation_item =
       std::get_if<NavigationItem>(&_current_trajectory.trajectory->items()[*_current_index]);
   if (!navigation_item) {
@@ -57,6 +58,7 @@ void WaypointTrajectoryExecutor::updateSetpoint()
       (waypoint.frame == MissionFrame::Local && !(_vehicle_local_position->positionXYValid() &&
                                                   _vehicle_local_position->positionZValid()))) {
     RCLCPP_ERROR(_node.get_logger(), "Position not valid");
+    _current_index = std::nullopt;
     _current_trajectory.on_failure(FailureReason::PositionInvalid);
     return;
   }
@@ -66,6 +68,7 @@ void WaypointTrajectoryExecutor::updateSetpoint()
   if (waypoint.frame == MissionFrame::Local) {
     const auto offset = _current_trajectory.local_frame_offset();
     if (!offset) {
+      _current_index = std::nullopt;
       _current_trajectory.on_failure(FailureReason::StaleAnchor);
       return;
     }
@@ -82,9 +85,9 @@ void WaypointTrajectoryExecutor::updateSetpoint()
   const auto& options = _current_trajectory.options;
 
   if (waypoint_shifted.frame == MissionFrame::Global) {
-    _setpoint_glob->update(waypoint_shifted.coordinate, heading_target_rad,
-                           options.horizontal_velocity, options.vertical_velocity,
-                           options.max_heading_rate);
+    _setpoint_global->update(waypoint_shifted.coordinate, heading_target_rad,
+                             options.horizontal_velocity, options.vertical_velocity,
+                             options.max_heading_rate);
   } else {
     _setpoint_local->update(waypoint_shifted.coordinate.cast<float>(), heading_target_rad,
                             options.horizontal_velocity, options.vertical_velocity,
@@ -119,7 +122,6 @@ float WaypointTrajectoryExecutor::headingToPosition(const Waypoint& waypoint) co
     return headingToGlobalPosition(_vehicle_global_position->position(), waypoint.coordinate);
   }
 
-  // atan2
   return wrapPi(atan2f(waypoint.coordinate.y() - _vehicle_local_position->positionNed().y(),
                        waypoint.coordinate.x() - _vehicle_local_position->positionNed().x()));
 }

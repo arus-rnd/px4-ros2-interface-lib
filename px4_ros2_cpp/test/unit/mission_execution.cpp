@@ -1934,6 +1934,8 @@ TEST_F(MissionExecutionTester, readyness)
   }
 }
 
+// ─── Custom Arus Logic Tests ─────────────────────────────────────────────────
+
 class LocalTrajectoryActionTest : public px4_ros2::ActionInterface {
  public:
   enum class FailureHandling {
@@ -1956,6 +1958,7 @@ class LocalTrajectoryActionTest : public px4_ros2::ActionInterface {
   {
     auto mission = std::make_shared<px4_ros2::Mission>(std::vector<px4_ros2::MissionItem>{
         px4_ros2::Waypoint({1, 2, -3}, px4_ros2::MissionFrame::Local)});
+
     switch (_failure_handling) {
       case FailureHandling::Handle:
         handler->runTrajectory(
@@ -2079,8 +2082,7 @@ TEST_F(MissionExecutionTester, localTrajectoryWithoutAnchorAborts)
 // Fails with the given reason
 class FailingChildActionTest : public px4_ros2::ActionInterface {
  public:
-  FailingChildActionTest(px4_ros2::ModeBase& mode, px4_ros2::FailureReason reason)
-      : _reason(reason)
+  FailingChildActionTest(px4_ros2::ModeBase& mode, px4_ros2::FailureReason reason) : _reason(reason)
   {
   }
   std::string name() const override { return "failingChild"; }

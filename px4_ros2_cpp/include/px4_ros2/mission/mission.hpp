@@ -234,6 +234,11 @@ class Mission {
     return index >= 0 && index < static_cast<int>(_mission_items.size());
   }
 
+  /**
+   * @return true if any waypoint is in MissionFrame::Local
+   */
+  bool hasLocalWaypoints() const;
+
   friend void from_json(const nlohmann::json& j, Mission& o);  // NOLINT
   friend void to_json(nlohmann::json& j, const Mission& o);    // NOLINT
 

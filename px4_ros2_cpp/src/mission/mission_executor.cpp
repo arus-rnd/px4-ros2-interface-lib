@@ -17,8 +17,6 @@
 #include <px4_ros2/utils/visit.hpp>
 #include <queue>
 
-#include "px4_ros2/mission/mission.hpp"
-
 namespace px4_ros2 {
 
 class AsyncFunctionCalls {
