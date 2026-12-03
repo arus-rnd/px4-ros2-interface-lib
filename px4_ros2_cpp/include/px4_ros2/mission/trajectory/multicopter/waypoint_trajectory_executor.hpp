@@ -46,6 +46,9 @@ class WaypointTrajectoryExecutor : public TrajectoryExecutorInterface {
   void runTrajectory(const TrajectoryConfig& config) override;
   void updateSetpoint() override;
 
+ protected:
+  void fail(FailureReason reason);
+
  private:
   float horizontalDistance(const Waypoint& waypoint) const;
   float headingToPosition(const Waypoint& waypoint) const;

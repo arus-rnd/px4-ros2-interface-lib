@@ -87,8 +87,9 @@ bool Mission::hasLocalWaypoints() const
 {
   return std::any_of(_mission_items.begin(), _mission_items.end(), [](const MissionItem& item) {
     const auto* navigation_item = std::get_if<NavigationItem>(&item);
-    return navigation_item &&
-           std::get<Waypoint>(navigation_item->data).frame == MissionFrame::Local;
+    const auto* waypoint =
+        navigation_item ? std::get_if<Waypoint>(&navigation_item->data) : nullptr;
+    return waypoint && waypoint->frame == MissionFrame::Local;
   });
 }
 

@@ -1934,8 +1934,6 @@ TEST_F(MissionExecutionTester, readyness)
   }
 }
 
-// ─── Custom Arus Logic Tests ─────────────────────────────────────────────────
-
 class LocalTrajectoryActionTest : public px4_ros2::ActionInterface {
  public:
   enum class FailureHandling {

@@ -58,8 +58,7 @@ void WaypointTrajectoryExecutor::updateSetpoint()
       (waypoint.frame == MissionFrame::Local && !(_vehicle_local_position->positionXYValid() &&
                                                   _vehicle_local_position->positionZValid()))) {
     RCLCPP_ERROR(_node.get_logger(), "Position not valid");
-    _current_index = std::nullopt;
-    _current_trajectory.on_failure(FailureReason::PositionInvalid);
+    fail(FailureReason::PositionInvalid);
     return;
   }
 
@@ -68,8 +67,7 @@ void WaypointTrajectoryExecutor::updateSetpoint()
   if (waypoint.frame == MissionFrame::Local) {
     const auto offset = _current_trajectory.local_frame_offset();
     if (!offset) {
-      _current_index = std::nullopt;
-      _current_trajectory.on_failure(FailureReason::StaleAnchor);
+      fail(FailureReason::StaleAnchor);
       return;
     }
     waypoint_shifted.coordinate += offset->cast<double>();
@@ -136,6 +134,14 @@ bool WaypointTrajectoryExecutor::positionReached(const Waypoint& waypoint,
 
   return (waypoint.coordinate.cast<float>() - _vehicle_local_position->positionNed()).norm() <
          acceptance_radius;
+}
+
+void WaypointTrajectoryExecutor::fail(FailureReason reason)
+{
+  _current_index.reset();
+  // Call a copy: the retry will replace _current_trajectory which will destroy the original on_failure callback
+  const auto on_failure = _current_trajectory.on_failure;
+  on_failure(reason);
 }
 
 void WaypointTrajectoryExecutor::continueNextItem()
