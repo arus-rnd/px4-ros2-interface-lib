@@ -9,6 +9,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cinttypes>
 #include <fstream>
 #include <px4_ros2/mission/mission.hpp>
@@ -80,6 +81,15 @@ bool ActionArguments::contains(const std::string& key) const
 bool ActionArguments::resuming() const
 {
   return contains("internal:resuming") && at<bool>("internal:resuming");
+}
+
+bool Mission::hasLocalWaypoints() const
+{
+  return std::any_of(_mission_items.begin(), _mission_items.end(), [](const MissionItem& item) {
+    const auto* navigation_item = std::get_if<NavigationItem>(&item);
+    return navigation_item &&
+           std::get<Waypoint>(navigation_item->data).frame == MissionFrame::Local;
+  });
 }
 
 std::string Mission::checksum() const
