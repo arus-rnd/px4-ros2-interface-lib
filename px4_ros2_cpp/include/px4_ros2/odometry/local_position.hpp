@@ -23,8 +23,8 @@ namespace px4_ros2 {
  */
 struct LocalFrameAnchor {
   Eigen::Vector3f offset{Eigen::Vector3f::Zero()};  ///< running total of reset deltas at that time
-  uint32_t epoch{0};
-  uint64_t nonce{0};
+  uint32_t epoch{0};  ///< incremented every time a message invalidates the previous anchor
+  uint64_t nonce{0};  ///< random per instance, invalidates anchors across restarts
 };
 
 /**

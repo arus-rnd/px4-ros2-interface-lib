@@ -287,11 +287,8 @@ class MissionExecutor {
   void setCurrentMissionIndex(int index);
 
   void abort(FailureReason reason);
-  /**
-   * Failure callback that aborts the mission, unless the current action handler got invalidated
-   * in the meantime (e.g. the mission was deactivated or aborted already)
-   */
-  FailureCallback abortOnFailure();
+  
+  FailureCallback forwardMitigableOrAbort(const FailureCallback& on_failure);
   void invalidateActionHandler();
 
   void savePersistentState();

@@ -92,6 +92,16 @@ enum class FailureReason {
   ActionFailed,        ///< An action reported a failure
 };
 
+/**
+ * @return true if an action may mitigate the failure (StaleAnchor, ActionFailed, ModeFailure),
+ * false if it always aborts the mission
+ */
+static inline bool failureReasonIsMitigable(FailureReason reason)
+{
+  return reason == FailureReason::StaleAnchor || reason == FailureReason::ActionFailed ||
+         reason == FailureReason::ModeFailure;
+}
+
 static inline std::string failureReasonStr(FailureReason reason)
 {
   switch (reason) {

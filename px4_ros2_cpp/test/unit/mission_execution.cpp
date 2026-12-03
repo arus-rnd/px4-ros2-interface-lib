@@ -1686,6 +1686,7 @@ Aborting mission (reason: actionDoesNotExist, recursion level: 0)
 Running action 'onFailure'
 Running mode 5
 Rejecting mode 5
+Mode 5 failed (Rejected)
 Running mode 12
 FakeAutopilot: setting mode (id=12)
 FakeAutopilot: sending mode completed (id=12)
@@ -2072,6 +2073,92 @@ TEST_F(MissionExecutionTester, localTrajectoryWithoutAnchorAborts)
       node, fake_autopilot, LocalTrajectoryActionTest::FailureHandling::NoAnchor);
   EXPECT_FALSE(result.completed);
   EXPECT_EQ(result.abort_reason, "trajectoryFailure");
+  EXPECT_FALSE(result.handled_reason.has_value());
+}
+
+// Fails with the given reason
+class FailingChildActionTest : public px4_ros2::ActionInterface {
+ public:
+  FailingChildActionTest(px4_ros2::ModeBase& mode, px4_ros2::FailureReason reason)
+      : _reason(reason)
+  {
+  }
+  std::string name() const override { return "failingChild"; }
+  void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
+  {
+    on_failure(_reason);
+  }
+
+ private:
+  px4_ros2::FailureReason _reason;
+};
+
+// Runs failingChild and records the failures that reach it
+class FailureParentActionTest : public px4_ros2::ActionInterface {
+ public:
+  FailureParentActionTest(px4_ros2::ModeBase& mode,
+                          std::optional<px4_ros2::FailureReason>& handled_reason)
+      : _handled_reason(handled_reason)
+  {
+  }
+  std::string name() const override { return "failureParent"; }
+  void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
+  {
+    handler->runAction("failingChild", {}, on_completed,
+                       [this, on_completed](px4_ros2::FailureReason reason) {
+                         _handled_reason = reason;
+                         on_completed();
+                       });
+  }
+
+ private:
+  std::optional<px4_ros2::FailureReason>& _handled_reason;
+};
+
+static LocalTrajectoryResult runHandleFailureMission(
+    const std::shared_ptr<rclcpp::Node>& node, const std::shared_ptr<FakeAutopilot>& fake_autopilot,
+    px4_ros2::FailureReason reason)
+{
+  const px4_ros2::Mission mission(
+      {px4_ros2::ActionItem("takeoff"), px4_ros2::ActionItem("failureParent")});
+  LocalTrajectoryResult result;
+  MissionExecutorTest mission_executor(
+      "my mission",
+      px4_ros2::MissionExecutor::Configuration()
+          .addCustomAction<FailingChildActionTest>(reason)
+          .addCustomAction<FailureParentActionTest>(result.handled_reason)
+          .addCustomAction<OnFailureRecorderTest>(result.abort_reason),
+      *node, fake_autopilot);
+
+  EXPECT_TRUE(mission_executor.doRegister());
+  mission_executor.setMission(mission);
+  mission_executor.onCompleted([&result] { result.completed = true; });
+  mission_executor.setModeAndArm(mission_executor.modeId());
+
+  EXPECT_TRUE(
+      waitFor(node, [&result] { return result.completed || !result.abort_reason.empty(); }));
+  return result;
+}
+
+TEST_F(MissionExecutionTester, failureMitigableForwarded)
+{
+  const auto result =
+      runHandleFailureMission(node, fake_autopilot, px4_ros2::FailureReason::StaleAnchor);
+  EXPECT_TRUE(result.completed);
+  EXPECT_EQ(result.handled_reason, px4_ros2::FailureReason::StaleAnchor);
+  EXPECT_TRUE(result.abort_reason.empty());
+}
+
+TEST_F(MissionExecutionTester, failureUnmitigableAborts)
+{
+  const auto result =
+      runHandleFailureMission(node, fake_autopilot, px4_ros2::FailureReason::PositionInvalid);
+  EXPECT_FALSE(result.completed);
+  EXPECT_EQ(result.abort_reason, "positionInvalid");
   EXPECT_FALSE(result.handled_reason.has_value());
 }
 

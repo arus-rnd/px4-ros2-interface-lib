@@ -8,16 +8,16 @@
 using namespace px4_ros2::literals;  // NOLINT
 
 namespace px4_ros2::multicopter {
-WaypointTrajectoryExecutor::WaypointTrajectoryExecutor(ModeBase& mode, float acceptance_radius,
-                                                       bool global_position_is_optional,
-                                                       bool local_position_is_optional)
+WaypointTrajectoryExecutor::WaypointTrajectoryExecutor(ModeBase& mode, float acceptance_radius)
     : _acceptance_radius(acceptance_radius), _node(mode.node())
 {
   // clang-format off
-  _setpoint_glob = std::make_shared<MulticopterGotoGlobalSetpointType>(mode, global_position_is_optional);
+  // Global position is optional (GNSS can be spotty): checked per global waypoint instead.
+  // Local position is required: if it goes invalid, PX4's configured failsafe takes over.
+  _setpoint_glob = std::make_shared<MulticopterGotoGlobalSetpointType>(mode, true);
   _setpoint_local = std::make_shared<MulticopterGotoSetpointType>(mode);
-  _vehicle_global_position = std::make_shared<OdometryGlobalPosition>(mode, global_position_is_optional);
-  _vehicle_local_position = std::make_shared<OdometryLocalPosition>(mode, local_position_is_optional);
+  _vehicle_global_position = std::make_shared<OdometryGlobalPosition>(mode, true);
+  _vehicle_local_position = std::make_shared<OdometryLocalPosition>(mode, false);
   _vehicle_attitude = std::make_shared<OdometryAttitude>(mode);
   // clang-format on
 }

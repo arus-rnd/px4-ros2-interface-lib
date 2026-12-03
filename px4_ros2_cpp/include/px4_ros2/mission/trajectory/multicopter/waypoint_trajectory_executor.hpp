@@ -30,16 +30,13 @@ namespace px4_ros2::multicopter {
 class WaypointTrajectoryExecutor : public TrajectoryExecutorInterface {
  public:
   /**
-   * @param global_position_is_optional set to true for missions using only local waypoints, so the
-   * mode does not require global position. Global waypoints abort the mission if global position is
-   * not valid when they are reached.
-   * @param local_position_is_optional set to true for missions using only global waypoints, so the
-   * mode does not require local position. Local waypoints abort the mission if local position is
-   * not valid when they are reached.
+   * The mode requires local position: if it becomes invalid, PX4's configured failsafe takes
+   * over. Global position is optional, since GNSS can be spotty when near walls. 
+   * 
+   * If a global waypoint is reached without a valid global position fails the trajectory 
+   * with FailureReason::PositionInvalid, which aborts the mission.
    */
-  explicit WaypointTrajectoryExecutor(ModeBase& mode, float acceptance_radius = 2.0f,
-                                      bool global_position_is_optional = false,
-                                      bool local_position_is_optional = false);
+  explicit WaypointTrajectoryExecutor(ModeBase& mode, float acceptance_radius = 2.0f);
 
   ~WaypointTrajectoryExecutor() override = default;
 

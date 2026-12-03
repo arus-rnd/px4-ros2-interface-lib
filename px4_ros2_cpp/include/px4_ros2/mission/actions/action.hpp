@@ -53,7 +53,9 @@ class ActionInterface {
    * @param on_completed call when the action completed successfully
    * @param on_failure call when the action failed, with the reason. Either the calling action's
    * failure handler, or aborts the mission. Pass it on to runMode(), runAction() and
-   * runTrajectory() to forward failures, or handle them yourself.
+   * runTrajectory() to forward failures, or handle them yourself if they are mitigable. Only mitigable failures
+   * (failureReasonIsMitigable(): StaleAnchor, ActionFailed, ModeFailure) reach a failure handler;
+   * all others abort the mission directly.
    *
    * @note A failing action must stop its own timers and continuous state (e.g. ActionStateKeeper)
    * before calling on_failure. A failure that is handled by the caller does not deactivate actions

@@ -17,6 +17,7 @@ OdometryLocalPosition::OdometryLocalPosition(Context& context, bool local_positi
       _nonce((static_cast<uint64_t>(std::random_device{}()) << 32) | std::random_device{}())
 {
   RequirementFlags requirements{};
+
   if (!local_position_is_optional) {
     requirements.local_position = true;
   }
@@ -36,7 +37,7 @@ void OdometryLocalPosition::updateResetOffset(const px4_msgs::msg::VehicleLocalP
     return;
   }
 
-  // counter wraps around at 255, unit8_t handles the wrapping
+  // counter wraps around at 255, uint8_t handles the wrapping
   const uint8_t xy_resets = pos.xy_reset_counter - _xy_reset_counter;
   const uint8_t z_resets = pos.z_reset_counter - _z_reset_counter;
 

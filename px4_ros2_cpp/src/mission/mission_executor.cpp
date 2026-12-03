@@ -17,6 +17,8 @@
 #include <px4_ros2/utils/visit.hpp>
 #include <queue>
 
+#include "px4_ros2/mission/mission.hpp"
+
 namespace px4_ros2 {
 
 class AsyncFunctionCalls {
@@ -286,7 +288,8 @@ void MissionExecutor::runOnResumeStoreState()
   if (iter != _actions.end()) {
     nlohmann::json arguments;
     arguments["action"] = "storeState";
-    iter->second->run(_action_handler, ActionArguments(arguments), [] {}, abortOnFailure());
+    iter->second->run(
+        _action_handler, ActionArguments(arguments), [] {}, forwardMitigableOrAbort(nullptr));
   }
 }
 
@@ -334,7 +337,8 @@ void MissionExecutor::runStoredActions()
     if (iter->second->name() == "onResume") {
       continue;
     }
-    iter->second->run(_action_handler, action.second.arguments, [] {}, abortOnFailure());
+    iter->second->run(
+        _action_handler, action.second.arguments, [] {}, forwardMitigableOrAbort(nullptr));
   }
 
   // We expect all restored actions to have created another continuous action, so the action counts
@@ -595,18 +599,14 @@ void MissionExecutor::runMode(ModeBase::ModeID mode_id, const std::function<void
   _mission_item_state = MissionItemState::Other;
   _active_mode = mode_id;
   _mode_executor->scheduleMode(
-      mode_id, [this, on_completed, on_failure, mode_id](const Result& result) {
+      mode_id, [this, on_completed, on_failure = forwardMitigableOrAbort(on_failure),
+                mode_id](const Result& result) {
         if (result == Result::Success) {
           on_completed();
         } else if (result != Result::Deactivated) {
           _active_mode = 0;  // Reset active mode as we don't know which one is active now
-          if (on_failure) {
-            on_failure(FailureReason::ModeFailure);
-          } else {
-            RCLCPP_ERROR(_node.get_logger(), "Mode %i failed (%s), aborting", mode_id,
-                         resultToString(result));
-            abort(FailureReason::ModeFailure);
-          }
+          RCLCPP_ERROR(_node.get_logger(), "Mode %i failed (%s)", mode_id, resultToString(result));
+          on_failure(FailureReason::ModeFailure);
         }
       });
 }
@@ -624,18 +624,13 @@ void MissionExecutor::runModeTakeoff(float altitude, float heading,
   _mission_item_state = MissionItemState::Other;
   _active_mode = ModeBase::kModeIDTakeoff;
   _mode_executor->takeoff(
-      [this, on_completed, on_failure](const Result& result) {
+      [this, on_completed, on_failure = forwardMitigableOrAbort(on_failure)](const Result& result) {
         if (result == Result::Success) {
           on_completed();
         } else if (result != Result::Deactivated) {
           _active_mode = 0;  // Reset active mode as we don't know which one is active now
-          if (on_failure) {
-            on_failure(FailureReason::ModeFailure);
-          } else {
-            RCLCPP_ERROR(_node.get_logger(), "Takeoff mode failed (%s), aborting",
-                         resultToString(result));
-            abort(FailureReason::ModeFailure);
-          }
+          RCLCPP_ERROR(_node.get_logger(), "Takeoff mode failed (%s)", resultToString(result));
+          on_failure(FailureReason::ModeFailure);
         }
       },
       altitude, heading);
@@ -658,9 +653,8 @@ void MissionExecutor::runAction(const std::string& action_name, const ActionArgu
     abort(FailureReason::ActionDoesNotExist);
     return;
   }
-  // The action always gets a failure callback: the caller's, or abort
   action_iter->second->run(_action_handler, arguments, on_completed,
-                           on_failure ? on_failure : abortOnFailure());
+                           forwardMitigableOrAbort(on_failure));
 }
 
 void MissionExecutor::runTrajectory(const std::shared_ptr<Mission>& trajectory, int start_index,
@@ -676,7 +670,7 @@ void MissionExecutor::runTrajectory(const std::shared_ptr<Mission>& trajectory, 
   RCLCPP_DEBUG(_node.get_logger(), "Running trajectory (start: %i, end: %i, stop: %i)", start_index,
                end_index, stop_at_last_item);
 
-  const FailureCallback trajectory_on_failure = on_failure ? on_failure : abortOnFailure();
+  const FailureCallback trajectory_on_failure = forwardMitigableOrAbort(on_failure);
 
   const auto local_frame_offset = [local_position = _local_position,
                                    anchor]() -> std::optional<Eigen::Vector3f> {
@@ -862,10 +856,13 @@ void MissionExecutor::setCurrentMissionIndex(int index)
   _action_handler->clearActivityInfo();
 }
 
-FailureCallback MissionExecutor::abortOnFailure()
+FailureCallback MissionExecutor::forwardMitigableOrAbort(const FailureCallback& on_failure)
 {
-  return [this, action_handler = _action_handler](FailureReason reason) {
-    if (action_handler->isValid()) {
+  // Capture the handler now, so a late failure does not abort a later mission
+  return [this, on_failure, action_handler = _action_handler](FailureReason reason) {
+    if (on_failure && failureReasonIsMitigable(reason)) {
+      on_failure(reason);
+    } else if (action_handler->isValid()) {
       abort(reason);
     }
   };
