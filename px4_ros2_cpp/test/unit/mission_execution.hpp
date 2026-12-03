@@ -15,6 +15,7 @@
 #include "fake_autopilot.hpp"
 #include "fake_registration.hpp"
 #include "utils/ros_log_capture.hpp"
+#include "utils/wait_for.hpp"
 
 class TrajectoryExecutorTest : public px4_ros2::TrajectoryExecutorInterface {
  public:
@@ -205,3 +206,96 @@ class MissionExecutionTester : public testing::Test {
     std::remove(persistence_file.c_str());
   }
 };
+
+/**
+ * Failure handling tests
+ */
+
+class FailingChildActionTest : public px4_ros2::ActionInterface {
+ public:
+  FailingChildActionTest(px4_ros2::ModeBase& mode, px4_ros2::FailureReason reason) : _reason(reason)
+  {
+  }
+  std::string name() const override { return "failingChild"; }
+  void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
+  {
+    on_failure(_reason);
+  }
+
+ private:
+  px4_ros2::FailureReason _reason;
+};
+
+// Runs the given child action and records the failures that reach it
+class ParentAction : public px4_ros2::ActionInterface {
+ public:
+  ParentAction(px4_ros2::ModeBase& mode, std::string child,
+               std::optional<px4_ros2::FailureReason>& handled_reason)
+      : _handled_reason(handled_reason), _child(std::move(child))
+  {
+  }
+  std::string name() const override { return "failureParent"; }
+  void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
+  {
+    handler->runAction(_child, {}, on_completed,
+                       [this, on_completed](px4_ros2::FailureReason reason) {
+                         _handled_reason = reason;
+                         on_completed();
+                       });
+  }
+
+ private:
+  std::optional<px4_ros2::FailureReason>& _handled_reason;
+  std::string _child;
+};
+
+// Only records the failure reason, called as the onFailure action when the mission is aborted
+class OnFailureRecorderTest : public px4_ros2::ActionInterface {
+ public:
+  OnFailureRecorderTest(px4_ros2::ModeBase& mode, std::string& reason) : _reason(reason) {}
+  std::string name() const override { return "onFailure"; }
+  void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
+  {
+    _reason = arguments.at<std::string>("reason");
+  }
+
+ private:
+  std::string& _reason;
+};
+
+struct TestResult {
+  bool completed{false};
+  std::optional<px4_ros2::FailureReason> handled_reason;
+  std::string abort_reason;
+};
+
+inline TestResult runFailureMission(const std::shared_ptr<rclcpp::Node>& node,
+                                    const std::shared_ptr<FakeAutopilot>& fake_autopilot,
+                                    px4_ros2::FailureReason reason)
+{
+  const px4_ros2::Mission mission(
+      {px4_ros2::ActionItem("takeoff"), px4_ros2::ActionItem("failureParent")});
+  TestResult result;
+  MissionExecutorTest mission_executor(
+      "my mission",
+      px4_ros2::MissionExecutor::Configuration()
+          .addCustomAction<FailingChildActionTest>(reason)
+          .addCustomAction<ParentAction>("failingChild", result.handled_reason)
+          .addCustomAction<OnFailureRecorderTest>(result.abort_reason),
+      *node, fake_autopilot);
+
+  EXPECT_TRUE(mission_executor.doRegister());
+  mission_executor.setMission(mission);
+  mission_executor.onCompleted([&result] { result.completed = true; });
+  mission_executor.setModeAndArm(mission_executor.modeId());
+
+  EXPECT_TRUE(
+      waitFor(node, [&result] { return result.completed || !result.abort_reason.empty(); }));
+  return result;
+}
