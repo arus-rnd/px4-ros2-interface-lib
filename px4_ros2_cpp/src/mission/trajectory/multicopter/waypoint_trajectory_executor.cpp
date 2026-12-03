@@ -139,7 +139,8 @@ bool WaypointTrajectoryExecutor::positionReached(const Waypoint& waypoint,
 void WaypointTrajectoryExecutor::fail(FailureReason reason)
 {
   _current_index.reset();
-  // Call a copy: the retry will replace _current_trajectory which will destroy the original on_failure callback
+  // Call a copy: the retry will replace _current_trajectory which will destroy the original
+  // on_failure callback
   const auto on_failure = _current_trajectory.on_failure;
   on_failure(reason);
 }
