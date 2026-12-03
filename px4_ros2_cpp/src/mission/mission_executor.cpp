@@ -677,12 +677,17 @@ void MissionExecutor::runTrajectory(const std::shared_ptr<Mission>& trajectory, 
   if (has_local_waypoint && !anchor) {
     // Invalid input is a programming error, so it always aborts (not passed to on_failure)
     RCLCPP_ERROR(_node.get_logger(), "Trajectory contains local waypoints, but no anchor");
-    abort(FailureReason::TrajectoryFailure);
+    trajectory_on_failure(FailureReason::TrajectoryFailure);
     return;
   }
 
   if (has_local_waypoint && !local_frame_offset()) {
-    trajectory_on_failure(FailureReason::StaleAnchor);
+    if (_local_position->positionXYValid() && _local_position->positionZValid()) {
+      trajectory_on_failure(FailureReason::StaleAnchor);
+    } else {
+      trajectory_on_failure(FailureReason::PositionInvalid);
+    }
+
     return;
   }
 
