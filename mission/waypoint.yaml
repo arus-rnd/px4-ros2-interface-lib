@@ -1,4 +1,4 @@
-$id: https://raw.githubusercontent.com/arus-rnd/px4-ros2-interface-lib/1.18.0/mission/waypoint.yaml
+$id: https://raw.githubusercontent.com/arus-rnd/px4-ros2-interface-lib/refs/heads/1.18.0/mission/waypoint.yaml
 $schema: https://json-schema.org/draft/2020-12/schema
 description: Mission item of type 'navigation' with navigationType 'waypoint'
 type: object
