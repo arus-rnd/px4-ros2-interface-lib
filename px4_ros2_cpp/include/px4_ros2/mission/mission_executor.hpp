@@ -429,12 +429,9 @@ class ActionHandler {
    *
    * Local waypoints are shifted by all EKF2 resets since the anchor.
    *
-   * @param on_failure runtime failures (StaleAnchor, PositionInvalid). Pass the action's own
-   * on_failure to forward them, or nullptr to abort the mission. May be called synchronously, so
-   * bound retries. Invalid trajectories always abort.
    * @param anchor frame the local waypoints were computed in: localFrameAnchor() taken when they
-   * were computed, or the anchor passed along with them by another action. Required if the
-   * trajectory has local waypoints (it aborts otherwise), not needed for global ones.
+   * were computed, Required if the trajectory has local waypoints (it aborts otherwise), not needed
+   * for global ones.
    */
   void runTrajectory(const std::shared_ptr<Mission>& trajectory,
                      const std::function<void()>& on_completed, const FailureCallback& on_failure,
