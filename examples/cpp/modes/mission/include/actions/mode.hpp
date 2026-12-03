@@ -46,11 +46,11 @@ class ModeAction : public px4_ros2::ActionInterface {
   std::string name() const override { return "myMode"; }
 
   void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
-           const px4_ros2::ActionArguments& arguments,
-           const std::function<void()>& on_completed) override
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
   {
     RCLCPP_INFO(_node.get_logger(), "Running custom mode");
-    handler->runMode(_mode->id(), on_completed);
+    handler->runMode(_mode->id(), on_completed, on_failure);
   }
 
  private:

@@ -50,14 +50,17 @@ void MulticopterGotoSetpointType::update(const Eigen::Vector3f& position,
   _goto_setpoint_pub->publish(sp);
 }
 
-MulticopterGotoGlobalSetpointType::MulticopterGotoGlobalSetpointType(Context& context)
+MulticopterGotoGlobalSetpointType::MulticopterGotoGlobalSetpointType(
+    Context& context, bool global_position_is_optional)
     : _node(context.node()),
       _map_projection(std::make_unique<MapProjection>(context)),
       _goto_setpoint(std::make_shared<MulticopterGotoSetpointType>(context))
 {
-  RequirementFlags requirements{};
-  requirements.global_position = true;
-  context.setRequirement(requirements);
+  if (!global_position_is_optional) {
+    RequirementFlags requirements{};
+    requirements.global_position = true;
+    context.setRequirement(requirements);
+  }
 }
 
 void MulticopterGotoGlobalSetpointType::update(const Eigen::Vector3d& global_position,

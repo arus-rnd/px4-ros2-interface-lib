@@ -58,7 +58,12 @@ class MulticopterGotoSetpointType : public SetpointBase {
  */
 class MulticopterGotoGlobalSetpointType {
  public:
-  explicit MulticopterGotoGlobalSetpointType(Context& context);
+  /**
+   * @param global_position_is_optional if true, the mode does not require global position. The
+   * caller must then ensure global position is valid before calling update()
+   */
+  explicit MulticopterGotoGlobalSetpointType(Context& context,
+                                             bool global_position_is_optional = false);
 
   ~MulticopterGotoGlobalSetpointType() = default;
 

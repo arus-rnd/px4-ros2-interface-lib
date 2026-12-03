@@ -30,8 +30,8 @@ class CameraTriggerAction : public px4_ros2::ActionInterface {
   }
 
   void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
-           const px4_ros2::ActionArguments& arguments,
-           const std::function<void()>& on_completed) override
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
   {
     const auto action = arguments.at<std::string>("action");
     if (action == "start") {

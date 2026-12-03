@@ -4,11 +4,15 @@
  ****************************************************************************/
 
 #pragma once
+#include <Eigen/src/Core/Matrix.h>
+
 #include <memory>
 #include <px4_msgs/msg/mode_completed.hpp>
 #include <px4_msgs/msg/vehicle_land_detected.hpp>
+#include <px4_msgs/msg/vehicle_local_position.hpp>
 #include <px4_msgs/msg/vehicle_status.hpp>
 #include <px4_ros2/utils/message_version.hpp>
+#include <rclcpp/executors.hpp>
 #include <rclcpp/rclcpp.hpp>
 
 class FakeAutopilot {
@@ -29,6 +33,11 @@ class FakeAutopilot {
         topic_namespace_prefix + "fmu/out/vehicle_land_detected" +
             px4_ros2::getMessageNameVersion<px4_msgs::msg::VehicleLandDetected>(),
         1);
+    _local_position_pub = node->create_publisher<px4_msgs::msg::VehicleLocalPosition>(
+        topic_namespace_prefix + "fmu/out/vehicle_local_position" +
+            px4_ros2::getMessageNameVersion<px4_msgs::msg::VehicleLocalPosition>(),
+        1);
+
     _vehicle_status.arming_state = px4_msgs::msg::VehicleStatus::ARMING_STATE_DISARMED;
     _vehicle_status.nav_state = 0;
     _vehicle_status.executor_in_charge = 0;
@@ -68,10 +77,26 @@ class FakeAutopilot {
     _land_detected_pub->publish(landed_msg);
   }
 
+  void publishEkfReset(int xy_reset_counter, int z_reset_counter, const Eigen::Vector3f& offset,
+                       bool valid = true)
+  {
+    px4_msgs::msg::VehicleLocalPosition local_position_msg;
+    local_position_msg.timestamp = _node->now().nanoseconds() / 1000;
+    local_position_msg.xy_reset_counter = xy_reset_counter;
+    local_position_msg.z_reset_counter = z_reset_counter;
+    local_position_msg.delta_xy[0] = offset.x();
+    local_position_msg.delta_xy[1] = offset.y();
+    local_position_msg.delta_z = offset.z();
+    local_position_msg.xy_valid = valid;
+    local_position_msg.z_valid = valid;
+    _local_position_pub->publish(local_position_msg);
+  }
+
  private:
   std::shared_ptr<rclcpp::Node> _node;
   px4_msgs::msg::VehicleStatus _vehicle_status;
   rclcpp::Publisher<px4_msgs::msg::VehicleStatus>::SharedPtr _vehicle_status_pub;
   rclcpp::Publisher<px4_msgs::msg::ModeCompleted>::SharedPtr _mode_completed_pub;
   rclcpp::Publisher<px4_msgs::msg::VehicleLandDetected>::SharedPtr _land_detected_pub;
+  rclcpp::Publisher<px4_msgs::msg::VehicleLocalPosition>::SharedPtr _local_position_pub;
 };

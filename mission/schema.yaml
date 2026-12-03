@@ -4,7 +4,6 @@ description: Schema for mission JSON files
 # A JSON file can be validated with `check-jsonschema --schemafile schema.yaml file.json`
 type: object
 properties:
-
   version:
     type: integer
     minimum: 1
@@ -62,7 +61,7 @@ properties:
                     description: |
                       Frame type, one of:
                       - global: WGS84 latitude/longitude and altitude is mean sea level (MSL), corresponds to MAV_FRAME_GLOBAL
-                    enum: [ "global" ]
+                    enum: ["global"]
                   x:
                     description: X position, depending on the frame type
                     type: number
@@ -75,7 +74,7 @@ properties:
                   id: { type: string }
                   type: { type: string }
                   navigationType: { type: string }
-                required: [ x, y, z, frame ]
+                required: [x, y, z, frame]
                 additionalProperties: false
 
             # Internal actions (should not be used in mission files)
@@ -91,7 +90,7 @@ properties:
                       which can be used to store extra state, such as the current position.
                       The extra state will be added to the arguments when calling 'resume'.
                     type: string
-                    enum: [ "storeState", "resume" ]
+                    enum: ["storeState", "resume"]
             - if:
                 properties: { type: { const: "onFailure" } }
               then:
@@ -102,7 +101,17 @@ properties:
                     description: |
                       Reason for the failure
                     type: string
-                    enum: [ "actionDoesNotExist", "noValidMission", "trajectoryFailure", "modeFailure", "other" ]
+                    enum:
+                      [
+                        "actionDoesNotExist",
+                        "noValidMission",
+                        "trajectoryFailure",
+                        "modeFailure",
+                        "staleAnchor",
+                        "positionInvalid",
+                        "actionFailed",
+                        "other",
+                      ]
                   recursionLevel:
                     description: |
                       Recursion level, when onFailure is called recursively (when a failure happens inside onFailure)
@@ -169,7 +178,7 @@ properties:
             # Allow defining any other action with arbitrary parameters
             # Note: parameters starting with 'internal:' are reserved for internal use
 
-    required: [ items ]
+    required: [items]
     additionalProperties: false
 
 additionalProperties: false

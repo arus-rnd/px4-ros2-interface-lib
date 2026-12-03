@@ -11,7 +11,7 @@
 namespace px4_ros2::default_actions {
 
 void OnResume::run(const std::shared_ptr<ActionHandler>& handler, const ActionArguments& arguments,
-                   const std::function<void()>& on_completed)
+                   const std::function<void()>& on_completed, const FailureCallback& on_failure)
 {
   const auto action = arguments.at<std::string>("action");
   // if action == "storeState", we could store the current position with handler->storeState(),
@@ -31,7 +31,7 @@ void OnResume::run(const std::shared_ptr<ActionHandler>& handler, const ActionAr
                    "Resume: current action supports resuming from landed, continuing directly");
       on_completed();
     } else {
-      resumeFromUnexpectedLanding(handler, on_completed, current_mission_index);
+      resumeFromUnexpectedLanding(handler, on_completed, on_failure, current_mission_index);
     }
   } else {
     // This happens when the mission is resumed in-air
@@ -42,6 +42,7 @@ void OnResume::run(const std::shared_ptr<ActionHandler>& handler, const ActionAr
 
 void OnResume::resumeFromUnexpectedLanding(const std::shared_ptr<ActionHandler>& handler,
                                            const std::function<void()>& on_completed,
+                                           const FailureCallback& on_failure,
                                            int current_mission_index)
 {
   const auto& mission = handler->mission();
@@ -77,11 +78,13 @@ void OnResume::resumeFromUnexpectedLanding(const std::shared_ptr<ActionHandler>&
     }
   }
   if (takeoff_action_item) {
-    handler->runAction(takeoff_action_item->name, takeoff_action_item->arguments,
-                       [this, handler, on_completed, current_mission_index] {
-                         // Takeoff completed
-                         navigateToPreviousWaypoint(handler, on_completed, current_mission_index);
-                       });
+    handler->runAction(
+        takeoff_action_item->name, takeoff_action_item->arguments,
+        [this, handler, on_completed, on_failure, current_mission_index] {
+          // Takeoff completed
+          navigateToPreviousWaypoint(handler, on_completed, on_failure, current_mission_index);
+        },
+        on_failure);
   } else {
     RCLCPP_WARN(_node.get_logger(),
                 "Resume: no takeoff action found in current mission, continuing directly");
@@ -91,6 +94,7 @@ void OnResume::resumeFromUnexpectedLanding(const std::shared_ptr<ActionHandler>&
 
 void OnResume::navigateToPreviousWaypoint(const std::shared_ptr<ActionHandler>& handler,
                                           const std::function<void()>& on_completed,
+                                          const FailureCallback& on_failure,
                                           int current_mission_index)
 {
   RCLCPP_DEBUG(_node.get_logger(), "Resume: navigating to waypoint before the current one");
@@ -101,14 +105,11 @@ void OnResume::navigateToPreviousWaypoint(const std::shared_ptr<ActionHandler>& 
     if (const auto* navigation_item =
             std::get_if<NavigationItem>(&handler->mission().items()[index])) {
       std::visit(util::Overloaded{[&](const Waypoint& waypoint) {
-                   switch (waypoint.frame) {
-                     case MissionFrame::Global:
-                       const auto mission =
-                           std::make_shared<Mission>(std::vector<MissionItem>{waypoint});
-                       handler->runTrajectory(mission, on_completed, false);
-                       trajectory_run = true;
-                       break;
-                   }
+                   // Mission waypoints are always global, see MissionFrame::Local
+                   const auto mission =
+                       std::make_shared<Mission>(std::vector<MissionItem>{waypoint});
+                   handler->runTrajectory(mission, on_completed, on_failure, false);
+                   trajectory_run = true;
                  }},
                  navigation_item->data);
     }
@@ -120,11 +121,12 @@ void OnResume::navigateToPreviousWaypoint(const std::shared_ptr<ActionHandler>& 
 }
 
 void OnFailure::run(const std::shared_ptr<ActionHandler>& handler, const ActionArguments& arguments,
-                    const std::function<void()>& on_completed)
+                    const std::function<void()>& on_completed,
+                    const FailureCallback& /*on_failure*/)
 {
-  // Try RTL first, then fall back to Descend
-  handler->runMode(ModeBase::kModeIDRtl, on_completed, [handler, on_completed] {
-    handler->runMode(ModeBase::kModeIDDescend, on_completed, [handler, on_completed] {
+  // Try RTL first, then fall back to Descend. on_failure is not forwarded, as it would abort again.
+  handler->runMode(ModeBase::kModeIDRtl, on_completed, [handler, on_completed](FailureReason) {
+    handler->runMode(ModeBase::kModeIDDescend, on_completed, [](FailureReason) {
       // If this one fails, do nothing
     });
   });
@@ -132,7 +134,8 @@ void OnFailure::run(const std::shared_ptr<ActionHandler>& handler, const ActionA
 
 void ChangeSettings::run(const std::shared_ptr<ActionHandler>& handler,
                          const ActionArguments& arguments,
-                         const std::function<void()>& on_completed)
+                         const std::function<void()>& on_completed,
+                         const FailureCallback& /*on_failure*/)
 {
   if (arguments.contains("resetAll") && arguments.at<bool>("resetAll")) {
     handler->clearTrajectoryOptions();

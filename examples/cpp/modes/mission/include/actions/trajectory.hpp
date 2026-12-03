@@ -13,13 +13,13 @@ class CustomTrajectoryAction : public px4_ros2::ActionInterface {
   std::string name() const override { return "customTrajectory"; }
 
   void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
-           const px4_ros2::ActionArguments& arguments,
-           const std::function<void()>& on_completed) override
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
   {
     // Run a custom trajectory
     auto mission = std::make_shared<px4_ros2::Mission>(
         std::vector<px4_ros2::MissionItem>{px4_ros2::Waypoint({47.39820919, 8.54595214, 500}),
                                            px4_ros2::Waypoint({47.39820919, 8.54595214, 510})});
-    handler->runTrajectory(mission, on_completed);
+    handler->runTrajectory(mission, on_completed, on_failure);
   }
 };

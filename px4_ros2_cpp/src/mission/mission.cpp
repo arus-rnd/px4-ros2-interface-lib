@@ -9,6 +9,8 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <cinttypes>
 #include <fstream>
 #include <px4_ros2/mission/mission.hpp>
 #include <px4_ros2/third_party/nlohmann/json.hpp>
@@ -47,6 +49,29 @@ template std::vector<int> ActionArguments::at<std::vector<int>>(const std::strin
 template std::vector<bool> ActionArguments::at<std::vector<bool>>(const std::string& key) const;
 template std::vector<std::string> ActionArguments::at<std::vector<std::string>>(
     const std::string& key) const;
+template LocalFrameAnchor ActionArguments::at<LocalFrameAnchor>(const std::string& key) const;
+template Waypoint ActionArguments::at<Waypoint>(const std::string& key) const;
+
+void from_json(const nlohmann::json& j, LocalFrameAnchor& o)
+{
+  const auto offset = j.at("offset").get<std::vector<float>>();
+  if (offset.size() != 3) {
+    throw nlohmann::json::other_error::create(0, "LocalFrameAnchor offset must have 3 elements",
+                                              &j);
+  }
+  o.offset = Eigen::Vector3f(offset[0], offset[1], offset[2]);
+  o.epoch = j.at("epoch").get<uint32_t>();
+  // Hex string, as JSON tools other than nlohmann lose precision above 2^53
+  o.nonce = std::stoull(j.at("nonce").get<std::string>(), nullptr, 16);
+}
+void to_json(nlohmann::json& j, const LocalFrameAnchor& o)
+{
+  char nonce[17];
+  snprintf(nonce, sizeof(nonce), "%016" PRIx64, o.nonce);
+  j["offset"] = {o.offset.x(), o.offset.y(), o.offset.z()};
+  j["epoch"] = o.epoch;
+  j["nonce"] = nonce;
+}
 
 bool ActionArguments::contains(const std::string& key) const
 {
@@ -56,6 +81,16 @@ bool ActionArguments::contains(const std::string& key) const
 bool ActionArguments::resuming() const
 {
   return contains("internal:resuming") && at<bool>("internal:resuming");
+}
+
+bool Mission::hasLocalWaypoints() const
+{
+  return std::any_of(_mission_items.begin(), _mission_items.end(), [](const MissionItem& item) {
+    const auto* navigation_item = std::get_if<NavigationItem>(&item);
+    const auto* waypoint =
+        navigation_item ? std::get_if<Waypoint>(&navigation_item->data) : nullptr;
+    return waypoint && waypoint->frame == MissionFrame::Local;
+  });
 }
 
 std::string Mission::checksum() const
@@ -276,8 +311,11 @@ void to_json(nlohmann::json& j, const NavigationItem& o)
 void from_json(const nlohmann::json& j, Waypoint& o)
 {
   const auto frame = j.at("frame").get<std::string>();
+  // "local" is only for passing waypoints between actions; setMission() rejects it
   if (frame == "global") {
     o.frame = MissionFrame::Global;
+  } else if (frame == "local") {
+    o.frame = MissionFrame::Local;
   } else {
     throw nlohmann::json::other_error::create(0, "Unknown frame: " + frame, &j);
   }
@@ -290,6 +328,9 @@ void to_json(nlohmann::json& j, const Waypoint& o)
   switch (o.frame) {
     case MissionFrame::Global:
       j["frame"] = "global";
+      break;
+    case MissionFrame::Local:
+      j["frame"] = "local";
       break;
   }
   j["x"] = o.coordinate(0);
