@@ -1,4 +1,4 @@
-$id: https://raw.githubusercontent.com/arus-rnd/px4-ros2-interface-lib/refs/heads/1.18.0/mission/waypoint.yaml
+$id: px4:r2:iface:waypoint
 $schema: https://json-schema.org/draft/2020-12/schema
 description: Mission item of type 'navigation' with navigationType 'waypoint'
 type: object
@@ -7,7 +7,8 @@ properties:
     description: |
       Frame type, one of:
       - global: WGS84 latitude/longitude and altitude is mean sea level (MSL), corresponds to MAV_FRAME_GLOBAL
-    enum: ["global"]
+      - local: local NED waypoint as defined by px4s vehicleLocalPosition message corresponds to MAV_FRAME_LOCAL_NED (Note: Only ) 
+    enum: ["global", "local"]
   x:
     description: X position, depending on the frame type
     type: number
