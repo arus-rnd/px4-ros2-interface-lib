@@ -1,0 +1,8 @@
+$id: px4:r2:iface:frame
+$schema: https://json-schema.org/draft/2020-12/schema
+title: Frame
+description: |
+  Frame type, one of:
+  - global: WGS84 latitude/longitude and altitude is mean sea level (MSL), corresponds to MAV_FRAME_GLOBAL
+  - local: local NED waypoint as defined by px4s vehicleLocalPosition message corresponds to MAV_FRAME_LOCAL_NED (Note: Only )
+enum: ["global", "local"]

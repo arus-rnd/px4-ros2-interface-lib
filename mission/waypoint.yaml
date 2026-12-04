@@ -3,12 +3,8 @@ $schema: https://json-schema.org/draft/2020-12/schema
 description: Mission item of type 'navigation' with navigationType 'waypoint'
 type: object
 properties:
-  frame:
-    description: |
-      Frame type, one of:
-      - global: WGS84 latitude/longitude and altitude is mean sea level (MSL), corresponds to MAV_FRAME_GLOBAL
-      - local: local NED waypoint as defined by px4s vehicleLocalPosition message corresponds to MAV_FRAME_LOCAL_NED (Note: Only ) 
-    enum: ["global", "local"]
+  # Relative path, not the $id: check-jsonschema resolves refs as files; quicktype handles both
+  frame: { $ref: "frame.yaml" }
   x:
     description: X position, depending on the frame type
     type: number
