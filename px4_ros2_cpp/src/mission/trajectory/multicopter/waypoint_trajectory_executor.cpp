@@ -11,9 +11,15 @@ namespace px4_ros2::multicopter {
 WaypointTrajectoryExecutor::WaypointTrajectoryExecutor(ModeBase& mode, float acceptance_radius)
     : _acceptance_radius(acceptance_radius), _node(mode.node())
 {
-  _setpoint = std::make_shared<MulticopterGotoGlobalSetpointType>(mode);
-  _vehicle_global_position = std::make_shared<OdometryGlobalPosition>(mode);
+  // clang-format off
+  // Global position is optional (GNSS can be spotty): checked per global waypoint instead.
+  // Local position is required: if it goes invalid, PX4's configured failsafe takes over.
+  _setpoint_global = std::make_shared<MulticopterGotoGlobalSetpointType>(mode, true);
+  _setpoint_local = std::make_shared<MulticopterGotoSetpointType>(mode);
+  _vehicle_global_position = std::make_shared<OdometryGlobalPosition>(mode, true);
+  _vehicle_local_position = std::make_shared<OdometryLocalPosition>(mode);
   _vehicle_attitude = std::make_shared<OdometryAttitude>(mode);
+  // clang-format on
 }
 
 bool WaypointTrajectoryExecutor::navigationItemTypeSupported(NavigationItemType type)
@@ -23,7 +29,7 @@ bool WaypointTrajectoryExecutor::navigationItemTypeSupported(NavigationItemType 
 
 bool WaypointTrajectoryExecutor::frameSupported(MissionFrame frame)
 {
-  return frame == MissionFrame::Global;
+  return frame == MissionFrame::Global || frame == MissionFrame::Local;
 }
 
 void WaypointTrajectoryExecutor::runTrajectory(const TrajectoryConfig& config)
@@ -37,6 +43,7 @@ void WaypointTrajectoryExecutor::updateSetpoint()
   if (!_current_index) {
     return;
   }
+
   const auto* navigation_item =
       std::get_if<NavigationItem>(&_current_trajectory.trajectory->items()[*_current_index]);
   if (!navigation_item) {
@@ -45,35 +52,97 @@ void WaypointTrajectoryExecutor::updateSetpoint()
     return;
   }
 
-  if (!_vehicle_global_position->positionValid()) {
-    RCLCPP_ERROR(_node.get_logger(), "Global position not valid, aborting");
-    _current_trajectory.on_failure();
+  const auto& waypoint = std::get<Waypoint>(navigation_item->data);
+
+  if ((waypoint.frame == MissionFrame::Global && !_vehicle_global_position->positionValid()) ||
+      (waypoint.frame == MissionFrame::Local && !(_vehicle_local_position->positionXYValid() &&
+                                                  _vehicle_local_position->positionZValid()))) {
+    RCLCPP_ERROR(_node.get_logger(), "Position not valid");
+    fail(FailureReason::PositionInvalid);
     return;
   }
 
-  const auto& waypoint = std::get<Waypoint>(navigation_item->data);
-  const Eigen::Vector3d& target_position = waypoint.coordinate;
+  // EKF resets only shift the local frame, global waypoints stay as they are
+  Waypoint waypoint_shifted = waypoint;
+  if (waypoint.frame == MissionFrame::Local) {
+    const auto offset = _current_trajectory.local_frame_offset();
+    if (!offset) {
+      fail(FailureReason::StaleAnchor);
+      return;
+    }
+    waypoint_shifted.coordinate += offset->cast<double>();
+  }
+
   std::optional<float> heading_target_rad{};
 
-  if (horizontalDistanceToGlobalPosition(_vehicle_global_position->position(), target_position) >
-      0.1f) {
+  if (horizontalDistance(waypoint_shifted) > 0.1f) {
     // Stop caring about heading when the arctangent becomes undefined
-    heading_target_rad =
-        headingToGlobalPosition(_vehicle_global_position->position(), target_position);
+    heading_target_rad = headingToPosition(waypoint_shifted);
   }
 
   const auto& options = _current_trajectory.options;
-  _setpoint->update(target_position, heading_target_rad, options.horizontal_velocity,
-                    options.vertical_velocity, options.max_heading_rate);
+
+  if (waypoint_shifted.frame == MissionFrame::Global) {
+    _setpoint_global->update(waypoint_shifted.coordinate, heading_target_rad,
+                             options.horizontal_velocity, options.vertical_velocity,
+                             options.max_heading_rate);
+  } else {
+    _setpoint_local->update(waypoint_shifted.coordinate.cast<float>(), heading_target_rad,
+                            options.horizontal_velocity, options.vertical_velocity,
+                            options.max_heading_rate);
+  }
 
   float acceptance_radius = _acceptance_radius;
   if (*_current_index == _current_trajectory.end_index && _current_trajectory.stop_at_last) {
     acceptance_radius /= 2.f;
   }
 
-  if (positionReached(target_position, acceptance_radius)) {
+  if (positionReached(waypoint_shifted, acceptance_radius)) {
     continueNextItem();
   }
+}
+
+float WaypointTrajectoryExecutor::horizontalDistance(const Waypoint& waypoint) const
+{
+  if (waypoint.frame == MissionFrame::Global) {
+    return horizontalDistanceToGlobalPosition(_vehicle_global_position->position(),
+                                              waypoint.coordinate);
+  }
+
+  return (waypoint.coordinate.cast<float>() - _vehicle_local_position->positionNed())
+      .head<2>()
+      .norm();
+}
+
+float WaypointTrajectoryExecutor::headingToPosition(const Waypoint& waypoint) const
+{
+  if (waypoint.frame == MissionFrame::Global) {
+    return headingToGlobalPosition(_vehicle_global_position->position(), waypoint.coordinate);
+  }
+
+  return wrapPi(atan2f(waypoint.coordinate.y() - _vehicle_local_position->positionNed().y(),
+                       waypoint.coordinate.x() - _vehicle_local_position->positionNed().x()));
+}
+
+bool WaypointTrajectoryExecutor::positionReached(const Waypoint& waypoint,
+                                                 float acceptance_radius) const
+{
+  if (waypoint.frame == MissionFrame::Global) {
+    return distanceToGlobalPosition(_vehicle_global_position->position(), waypoint.coordinate) <
+           acceptance_radius;
+  }
+
+  return (waypoint.coordinate.cast<float>() - _vehicle_local_position->positionNed()).norm() <
+         acceptance_radius;
+}
+
+void WaypointTrajectoryExecutor::fail(FailureReason reason)
+{
+  _current_index.reset();
+  // Call a copy: the retry will replace _current_trajectory which will destroy the original
+  // on_failure callback
+  const auto on_failure = _current_trajectory.on_failure;
+  on_failure(reason);
 }
 
 void WaypointTrajectoryExecutor::continueNextItem()
@@ -85,14 +154,6 @@ void WaypointTrajectoryExecutor::continueNextItem()
   }
   // Call the callback after updating the state (as it might set a new trajectory already)
   _current_trajectory.on_index_reached(index_reached);
-}
-
-bool WaypointTrajectoryExecutor::positionReached(const Eigen::Vector3d& target_position_m,
-                                                 float acceptance_radius) const
-{
-  const float position_error =
-      distanceToGlobalPosition(_vehicle_global_position->position(), target_position_m);
-  return position_error < acceptance_radius;
 }
 
 bool WaypointTrajectoryExecutor::headingReached(float target_heading_rad) const

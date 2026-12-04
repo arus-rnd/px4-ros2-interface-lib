@@ -266,9 +266,11 @@ if(BUILD_TESTING)
 
     ament_add_gtest(${PROJECT_NAME}_unit_tests
             test/unit/global_navigation.cpp
+            test/unit/local_frame_anchor.cpp
             test/unit/local_navigation.cpp
             test/unit/main.cpp
             test/unit/mission_execution.cpp
+            test/unit/waypoint_trajectory_mission.cpp
             test/unit/modes.cpp
             test/unit/registration.cpp
             test/unit/shared_subscription.cpp

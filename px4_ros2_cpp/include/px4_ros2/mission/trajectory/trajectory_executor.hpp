@@ -6,6 +6,7 @@
 #pragma once
 #include <functional>
 #include <memory>
+#include <optional>
 #include <px4_ros2/mission/mission.hpp>
 
 namespace px4_ros2 {
@@ -33,10 +34,11 @@ class TrajectoryExecutorInterface {
     int end_index{0};
     bool stop_at_last{true};
     std::function<void(int)> on_index_reached;
-    std::function<void()> on_failure;
+    FailureCallback on_failure;
+    std::function<std::optional<Eigen::Vector3f>()> local_frame_offset;
   };
-  virtual void runTrajectory(const TrajectoryConfig& config) = 0;
 
+  virtual void runTrajectory(const TrajectoryConfig& config) = 0;
   virtual void updateSetpoint() = 0;
 };
 

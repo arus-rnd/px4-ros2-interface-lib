@@ -1,0 +1,21 @@
+$id: px4:r2:iface:waypoint
+$schema: https://json-schema.org/draft/2020-12/schema
+description: Mission item of type 'navigation' with navigationType 'waypoint'
+type: object
+properties:
+  # Relative path, not the $id: check-jsonschema resolves refs as files; quicktype handles both
+  frame: { $ref: "frame.yaml" }
+  x:
+    description: X position, depending on the frame type
+    type: number
+  y:
+    description: Y position, depending on the frame type
+    type: number
+  z:
+    description: Z position, depending on the frame type
+    type: number
+  id: { type: string }
+  type: { type: string }
+  navigationType: { type: string }
+required: [x, y, z, frame]
+additionalProperties: false

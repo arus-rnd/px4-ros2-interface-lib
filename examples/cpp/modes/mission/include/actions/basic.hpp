@@ -13,8 +13,8 @@ class BasicCustomAction : public px4_ros2::ActionInterface {
   std::string name() const override { return "basicCustomAction"; }
 
   void run(const std::shared_ptr<px4_ros2::ActionHandler>& handler,
-           const px4_ros2::ActionArguments& arguments,
-           const std::function<void()>& on_completed) override
+           const px4_ros2::ActionArguments& arguments, const std::function<void()>& on_completed,
+           const px4_ros2::FailureCallback& on_failure) override
   {
     RCLCPP_INFO(_node.get_logger(), "Running custom action");
     if (arguments.contains("customArgument")) {

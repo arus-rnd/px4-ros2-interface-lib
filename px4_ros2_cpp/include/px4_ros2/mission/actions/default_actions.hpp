@@ -27,9 +27,9 @@ class Rtl : public ActionInterface {
 
   bool shouldStopAtWaypoint(const ActionArguments& arguments) override { return false; }
   void run(const std::shared_ptr<ActionHandler>& handler, const ActionArguments& arguments,
-           const std::function<void()>& on_completed) override
+           const std::function<void()>& on_completed, const FailureCallback& on_failure) override
   {
-    handler->runMode(ModeBase::kModeIDRtl, on_completed);
+    handler->runMode(ModeBase::kModeIDRtl, on_completed, on_failure);
   }
 };
 
@@ -44,9 +44,9 @@ class Land : public ActionInterface {
 
   bool shouldStopAtWaypoint(const ActionArguments& arguments) override { return true; }
   void run(const std::shared_ptr<ActionHandler>& handler, const ActionArguments& arguments,
-           const std::function<void()>& on_completed) override
+           const std::function<void()>& on_completed, const FailureCallback& on_failure) override
   {
-    handler->runMode(ModeBase::kModeIDLand, on_completed);
+    handler->runMode(ModeBase::kModeIDLand, on_completed, on_failure);
   }
 };
 
@@ -60,13 +60,13 @@ class Takeoff : public ActionInterface {
   std::string name() const override { return "takeoff"; }
 
   void run(const std::shared_ptr<ActionHandler>& handler, const ActionArguments& arguments,
-           const std::function<void()>& on_completed) override
+           const std::function<void()>& on_completed, const FailureCallback& on_failure) override
   {
     float altitude = NAN;
     if (arguments.contains("altitude")) {
       altitude = arguments.at<float>("altitude");
     }
-    handler->runModeTakeoff(altitude, NAN, on_completed);
+    handler->runModeTakeoff(altitude, NAN, on_completed, on_failure);
   }
 };
 
@@ -83,13 +83,18 @@ class Hold : public ActionInterface {
   bool shouldStopAtWaypoint(const ActionArguments& arguments) override { return true; }
 
   void run(const std::shared_ptr<ActionHandler>& handler, const ActionArguments& arguments,
-           const std::function<void()>& on_completed) override
+           const std::function<void()>& on_completed, const FailureCallback& on_failure) override
   {
     float duration_s = 1.0f;
     if (arguments.contains("duration")) {
       duration_s = arguments.at<float>("duration");
     }
-    handler->runMode(ModeBase::kModeIDLoiter, [] {});
+    handler->runMode(
+        ModeBase::kModeIDLoiter, [] {},
+        [this, on_failure](FailureReason reason) {
+          _timer.reset();  // Clean up before reporting the failure
+          on_failure(reason);
+        });
     // Use node clock for sim time support
     _timer = rclcpp::create_timer(&_node, _node.get_clock(),
                                   rclcpp::Duration::from_seconds(duration_s), [this, on_completed] {
@@ -120,15 +125,15 @@ class OnResume : public ActionInterface {
   std::string name() const override { return "onResume"; }
 
   void run(const std::shared_ptr<ActionHandler>& handler, const ActionArguments& arguments,
-           const std::function<void()>& on_completed) override;
+           const std::function<void()>& on_completed, const FailureCallback& on_failure) override;
 
  private:
   void resumeFromUnexpectedLanding(const std::shared_ptr<ActionHandler>& handler,
                                    const std::function<void()>& on_completed,
-                                   int current_mission_index);
+                                   const FailureCallback& on_failure, int current_mission_index);
   void navigateToPreviousWaypoint(const std::shared_ptr<ActionHandler>& handler,
                                   const std::function<void()>& on_completed,
-                                  int current_mission_index);
+                                  const FailureCallback& on_failure, int current_mission_index);
 
   rclcpp::Node& _node;
   std::shared_ptr<LandDetected> _landed;
@@ -144,7 +149,7 @@ class OnFailure : public ActionInterface {
   std::string name() const override { return "onFailure"; }
 
   void run(const std::shared_ptr<ActionHandler>& handler, const ActionArguments& arguments,
-           const std::function<void()>& on_completed) override;
+           const std::function<void()>& on_completed, const FailureCallback& on_failure) override;
 };
 
 /**
@@ -159,7 +164,7 @@ class ChangeSettings : public ActionInterface {
   bool shouldStopAtWaypoint(const ActionArguments& arguments) override { return false; }
 
   void run(const std::shared_ptr<ActionHandler>& handler, const ActionArguments& arguments,
-           const std::function<void()>& on_completed) override;
+           const std::function<void()>& on_completed, const FailureCallback& on_failure) override;
 
   void deactivate() override;
 
